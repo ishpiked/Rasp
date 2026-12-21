@@ -16,12 +16,8 @@ A minimal FastAPI project served with Uvicorn and deployable on Vercel.
   - `search` (optional): search term (uses Wikipedia search API). `query` is also accepted.
   - `limit` (optional): number of results (default `10`, max `20`)
   - `offset` (optional): result offset (default `0`)
-- `GET /search` — unified search (mixes BBC + Wikipedia results).
-  - `search` (optional): search term. `query` is also accepted.
-  - `limit` (optional): number of results (default `10`, max `20`)
-  - `offset` (optional): result offset (default `0`)
-- `GET /link` — unified link scraper (auto-detects BBC/Wikipedia, or extracts generic pages).
-  - `link` (required): URL to scrape
+- `GET /search=<query>` — unified search (mixes BBC + Wikipedia results). Supports `limit` and `offset`.
+- `GET /link=<url>` — unified link scraper (auto-detects BBC/Wikipedia, or extracts generic pages).
 
 Examples:
 - `/bbc?search=china&limit=10&offset=0`

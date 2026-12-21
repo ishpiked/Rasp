@@ -68,8 +68,8 @@ async def read_root(
             headers={"Cache-Control": "public, s-maxage=300, stale-while-revalidate=3600"},
         )
 
-    if path == "search":
-        term = search or query
+    if path == "search" or path.startswith("search="):
+        term = path.split("=", 1)[1] if path.startswith("search=") else (search or query)
         try:
             data = await asyncio.to_thread(find.search, term, limit, offset)
         except ValueError as exc:
@@ -81,8 +81,8 @@ async def read_root(
             headers={"Cache-Control": "public, s-maxage=300, stale-while-revalidate=3600"},
         )
 
-    if path == "link":
-        url = link or search or query
+    if path == "link" or path.startswith("link="):
+        url = path.split("=", 1)[1] if path.startswith("link=") else (link or search or query)
         try:
             data = await asyncio.to_thread(find.link, url)
         except ValueError as exc:

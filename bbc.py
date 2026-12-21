@@ -272,8 +272,10 @@ def scrape(link=None, query=None, limit=10, offset=0, topic=None):
     except Exception:
         offset = 0
 
-    if topic and source.rstrip("/") == "https://www.bbc.com":
-        source = SECTIONS.get(topic, "https://www.bbc.com/" + topic.strip("/"))
+    base = source.rstrip("/") == "https://www.bbc.com"
+    section = SECTIONS.get(topic, "https://www.bbc.com/" + topic.strip("/")) if topic else source
+    if topic and base:
+        source = section
 
     key = (source, needle, limit, offset, topic)
     now = time()
@@ -283,11 +285,13 @@ def scrape(link=None, query=None, limit=10, offset=0, topic=None):
             return cached[1]
 
     # For search terms, use BBC search pages so we can go beyond the latest homepage links.
-    if needle and source.rstrip("/") == "https://www.bbc.com":
+    if needle and (base or topic):
+        search_source = "https://www.bbc.com/search"
         items = []
         seen = set()
         page = 1 + (offset // 10)
         skip = offset % 10
+        section_path = urlparse(section).path.rstrip("/") if topic else ""
         while len(items) < (skip + limit) and page <= 10:
             search_url = f"https://www.bbc.com/search?q={needle.replace(' ', '+')}&page={page}"
             parser = _Parser()
@@ -299,13 +303,16 @@ def scrape(link=None, query=None, limit=10, offset=0, topic=None):
                 k = (item["title"].lower(), item["url"])
                 if k in seen:
                     continue
+                if section_path and not urlparse(item["url"]).path.startswith(section_path):
+                    continue
                 seen.add(k)
                 items.append(item)
             page += 1
         window = items[skip : skip + limit]
         data = {
-            "source": "https://www.bbc.com/search",
+            "source": search_source,
             "query": query or "",
+            "filter": topic,
             "limit": limit,
             "offset": offset,
             "count": len(window),
@@ -359,6 +366,7 @@ def scrape(link=None, query=None, limit=10, offset=0, topic=None):
     data = {
         "source": source,
         "query": query or "",
+        "filter": topic,
         "limit": limit,
         "offset": offset,
         "count": len(window),

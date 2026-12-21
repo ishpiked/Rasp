@@ -201,9 +201,22 @@ def scrape(link=None, query=None, limit=10, offset=0):
                 elif picked.startswith("/"):
                     picked = "https://forecast.weather.gov" + picked
                 final, html = _fetch(picked)
+            else:
+                data = {
+                    "source": final,
+                    "query": needle,
+                    "error": "No matching US location found (weather.gov supports US locations only).",
+                    "forecast": [],
+                    "details": [],
+                }
+                with _LOCK:
+                    _CACHE[key] = (now, data)
+                return data
         target = final
         data = _forecast(target, html)
         data["query"] = needle
+        if not data.get("location") and not data.get("forecast"):
+            data["error"] = "No forecast data found for this location (weather.gov supports US locations only)."
         with _LOCK:
             _CACHE[key] = (now, data)
         return data

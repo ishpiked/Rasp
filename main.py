@@ -31,7 +31,7 @@ async def read_root(path: str = "", link: str = "https://www.bbc.com/", query: s
             return JSONResponse(content={"error": str(exc)}, status_code=502)
         return JSONResponse(
             content=data,
-            headers={"Cache-Control": "public, s-maxage=60, stale-while-revalidate=300"},
+            headers={"Cache-Control": "public, s-maxage=300, stale-while-revalidate=3600"},
         )
 
     if path == "":

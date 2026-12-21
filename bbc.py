@@ -5,9 +5,9 @@ from urllib.parse import urlparse
 from urllib.request import Request, urlopen
 
 DEFAULT_URL = "https://www.bbc.com/"
-TIMEOUT = 5
-CACHE_TTL = 120
-MAX_BYTES = 300000
+TIMEOUT = 4
+CACHE_TTL = 300
+MAX_BYTES = 180000
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (compatible; rasp/1.0; +https://www.bbc.com/)",
     "Accept": "text/html,application/xhtml+xml",
@@ -178,6 +178,33 @@ def scrape(link=None, query=None):
     parser = _Parser()
     parser.feed(html)
 
+    if _is_article(source):
+        paragraphs = []
+        seen_p = set()
+        for text in parser.paragraphs:
+            if len(text) < 40:
+                continue
+            low = text.lower()
+            if low in seen_p:
+                continue
+            if low.startswith("copyright ") or "all rights reserved" in low:
+                continue
+            if needle and needle not in low and needle not in (parser.title or "").lower():
+                continue
+            seen_p.add(low)
+            paragraphs.append(text)
+        data = {
+            "source": source,
+            "query": query or "",
+            "title": parser.title,
+            "date": parser.times[0] if parser.times else "",
+            "timestamp": parser.timestamps[0] if parser.timestamps else (parser.times[0] if parser.times else ""),
+            "content": paragraphs,
+        }
+        with _LOCK:
+            _CACHE[key] = (now, data)
+        return data
+
     seen = set()
     stories = []
     for item in parser.links:
@@ -210,31 +237,6 @@ def scrape(link=None, query=None):
         items.append(entry)
 
     data = {"source": source, "query": query or "", "count": len(items), "items": items}
-
-    if _is_article(source):
-        paragraphs = []
-        seen_p = set()
-        for text in parser.paragraphs:
-            if len(text) < 40:
-                continue
-            low = text.lower()
-            if low in seen_p:
-                continue
-            if low.startswith("copyright ") or "all rights reserved" in low:
-                continue
-            seen_p.add(low)
-            paragraphs.append(text)
-        data = {
-            "source": source,
-            "query": query or "",
-            "title": parser.title,
-            "date": parser.times[0] if parser.times else "",
-            "timestamp": parser.timestamps[0] if parser.timestamps else (parser.times[0] if parser.times else ""),
-            "content": paragraphs,
-            "related_count": len(items),
-            "related": items,
-        }
-
     with _LOCK:
         _CACHE[key] = (now, data)
     return data

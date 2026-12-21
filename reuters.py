@@ -192,8 +192,20 @@ def _clean_link(link):
 
 def _fetch_page(source):
     req = Request(source, headers=HEADERS)
-    with urlopen(req, timeout=TIMEOUT) as resp:
-        return resp.read(MAX_BYTES).decode("utf-8", errors="ignore")
+    try:
+        with urlopen(req, timeout=TIMEOUT) as resp:
+            return resp.read(MAX_BYTES).decode("utf-8", errors="ignore")
+    except Exception as err:
+        last = err
+        for prefix in ("https://r.jina.ai/http://", "https://defuddle.md/"):
+            try:
+                alt = prefix + source.removeprefix("https://").removeprefix("http://")
+                req2 = Request(alt, headers={"User-Agent": "Mozilla/5.0", "Accept": "text/plain,text/markdown,*/*"})
+                with urlopen(req2, timeout=TIMEOUT) as resp:
+                    return resp.read(MAX_BYTES).decode("utf-8", errors="ignore")
+            except Exception as e:
+                last = e
+        raise last
 
 
 def _collect_items(parser, needle):

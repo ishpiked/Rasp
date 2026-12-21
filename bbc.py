@@ -38,6 +38,7 @@ class _Parser(HTMLParser):
         self.title = ""
         self.paragraphs = []
         self.times = []
+        self.timestamps = []
 
     def handle_starttag(self, tag, attrs):
         attrs = dict(attrs)
@@ -56,6 +57,9 @@ class _Parser(HTMLParser):
         if tag == "time":
             self._in_time = True
             self._time = []
+            dt = (attrs.get("datetime") or attrs.get("dateTime") or "").strip()
+            if dt:
+                self.timestamps.append(dt)
         if tag == "a":
             href = (attrs.get("href") or "").strip()
             if href.startswith("/"):
@@ -145,6 +149,18 @@ def _is_article(url):
     return "/articles/" in path or "/article/" in path
 
 
+def _extract_time(text):
+    import re
+
+    m = re.search(r"\b(?:\d+\s+(?:min|mins|minute|minutes|hr|hrs|hour|hours|day|days)\s+ago|just now)\b", text, re.I)
+    if m:
+        return m.group(0)
+    m = re.search(r"\b(?:\d{1,2}\s+[A-Za-z]+\s+\d{4})\b", text)
+    if m:
+        return m.group(0)
+    return ""
+
+
 def scrape(link=None, query=None):
     source = _clean_link(link)
     needle = " ".join((query or "").lower().split())
@@ -185,7 +201,14 @@ def scrape(link=None, query=None):
     for item in stories:
         (ranked if item["title"].lower() in heading_set else rest).append(item)
 
-    items = ranked + rest
+    items = []
+    for item in ranked + rest:
+        entry = {"title": item["title"], "url": item["url"]}
+        ts = _extract_time(item["title"])
+        if ts:
+            entry["timestamp"] = ts
+        items.append(entry)
+
     data = {"source": source, "query": query or "", "count": len(items), "items": items}
 
     if _is_article(source):
@@ -199,9 +222,6 @@ def scrape(link=None, query=None):
                 continue
             if low.startswith("copyright ") or "all rights reserved" in low:
                 continue
-            if needle and needle not in low and needle not in (parser.title or "").lower():
-                # keep article content even when query doesn't match paragraph; query filters links
-                pass
             seen_p.add(low)
             paragraphs.append(text)
         data = {
@@ -209,6 +229,7 @@ def scrape(link=None, query=None):
             "query": query or "",
             "title": parser.title,
             "date": parser.times[0] if parser.times else "",
+            "timestamp": parser.timestamps[0] if parser.timestamps else (parser.times[0] if parser.times else ""),
             "content": paragraphs,
             "related_count": len(items),
             "related": items,

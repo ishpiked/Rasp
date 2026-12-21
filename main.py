@@ -15,6 +15,7 @@ from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 
 import bbc
+import reuters
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 
@@ -22,7 +23,7 @@ app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 @app.get("/{path:path}")
 async def read_root(
     path: str = "",
-    link: str = "https://www.bbc.com/",
+    link: str = "",
     query: str = "",
     search: str = "",
     limit: int = 10,
@@ -30,8 +31,23 @@ async def read_root(
 ):
     if path == "bbc":
         term = search or query
+        src = link or "https://www.bbc.com/"
         try:
-            data = await asyncio.to_thread(bbc.scrape, link, term, limit, offset)
+            data = await asyncio.to_thread(bbc.scrape, src, term, limit, offset)
+        except ValueError as exc:
+            return JSONResponse(content={"error": str(exc)}, status_code=400)
+        except Exception as exc:
+            return JSONResponse(content={"error": str(exc)}, status_code=502)
+        return JSONResponse(
+            content=data,
+            headers={"Cache-Control": "public, s-maxage=300, stale-while-revalidate=3600"},
+        )
+
+    if path == "reuters":
+        term = search or query
+        src = link or "https://www.reuters.com/"
+        try:
+            data = await asyncio.to_thread(reuters.scrape, src, term, limit, offset)
         except ValueError as exc:
             return JSONResponse(content={"error": str(exc)}, status_code=400)
         except Exception as exc:

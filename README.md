@@ -8,8 +8,14 @@ A minimal FastAPI project served with Uvicorn and deployable on Vercel.
 - `GET /bbc` — scrapes BBC pages and returns JSON.
   - `link` (optional): BBC URL to scrape (default: `https://www.bbc.com/`)
   - `search` (optional): keyword search (uses BBC search results, includes older posts). `query` is also accepted as an alias.
+  - `filter` (optional): section feed/filter (e.g. `sport`, `news`, `business`, `technology`, `world`)
   - `limit` (optional): number of results to return (default `10`, max `20`)
   - `offset` (optional): result offset for pagination (default `0`)
+
+Examples:
+- `/bbc?search=china&limit=10&offset=0`
+- `/bbc?search=china&filter=news`
+- `/bbc?filter=sport` or `/bbc/sport` or `/bbc/search/sport`
 
 ### `/bbc` response
 

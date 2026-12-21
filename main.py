@@ -25,14 +25,22 @@ async def read_root(
     link: str = "",
     query: str = "",
     search: str = "",
+    filter: str = "",
     limit: int = 10,
     offset: int = 0,
 ):
-    if path == "bbc":
+    parts = [p for p in path.split("/") if p]
+    if parts and parts[0] == "bbc":
         term = search or query
+        topic = filter
+        if len(parts) >= 3 and parts[1] == "search":
+            topic = topic or parts[2]
+        elif len(parts) == 2 and parts[1] != "":
+            # supports /bbc/sports
+            topic = topic or parts[1]
         src = link or "https://www.bbc.com/"
         try:
-            data = await asyncio.to_thread(bbc.scrape, src, term, limit, offset)
+            data = await asyncio.to_thread(bbc.scrape, src, term, limit, offset, topic)
         except ValueError as exc:
             return JSONResponse(content={"error": str(exc)}, status_code=400)
         except Exception as exc:

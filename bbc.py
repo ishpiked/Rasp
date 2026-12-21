@@ -7,11 +7,30 @@ from urllib.request import Request, urlopen
 DEFAULT_URL = "https://www.bbc.com/"
 TIMEOUT = 6
 CACHE_TTL = 300
-MAX_BYTES = 180000
+MAX_BYTES = 300000
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (compatible; rasp/1.0; +https://www.bbc.com/)",
     "Accept": "text/html,application/xhtml+xml",
     "Accept-Encoding": "identity",
+}
+
+SECTIONS = {
+    "news": "https://www.bbc.com/news",
+    "sport": "https://www.bbc.com/sport",
+    "sports": "https://www.bbc.com/sport",
+    "business": "https://www.bbc.com/business",
+    "technology": "https://www.bbc.com/technology",
+    "tech": "https://www.bbc.com/technology",
+    "health": "https://www.bbc.com/health",
+    "science": "https://www.bbc.com/innovation",
+    "culture": "https://www.bbc.com/culture",
+    "arts": "https://www.bbc.com/arts",
+    "travel": "https://www.bbc.com/travel",
+    "future": "https://www.bbc.com/future-planet",
+    "earth": "https://www.bbc.com/future-planet",
+    "world": "https://www.bbc.com/news/world",
+    "us": "https://www.bbc.com/news/us-canada",
+    "uk": "https://www.bbc.com/news/uk",
 }
 
 _CACHE = {}
@@ -167,6 +186,10 @@ def _is_story(url):
         return True
     if "/news/videos/" in path:
         return True
+    # Sport/story pages often use numeric IDs (e.g. /sport/football/66291755)
+    parts = [p for p in path.split("/") if p]
+    if len(parts) >= 3 and parts[-1].isdigit():
+        return True
     return False
 
 
@@ -236,9 +259,10 @@ def _collect_items(parser, needle):
     return items
 
 
-def scrape(link=None, query=None, limit=10, offset=0):
+def scrape(link=None, query=None, limit=10, offset=0, topic=None):
     source = _clean_link(link)
     needle = " ".join((query or "").lower().split())
+    topic = " ".join((topic or "").lower().split())
     try:
         limit = max(1, min(int(limit), 20))
     except Exception:
@@ -248,7 +272,10 @@ def scrape(link=None, query=None, limit=10, offset=0):
     except Exception:
         offset = 0
 
-    key = (source, needle, limit, offset)
+    if topic and source.rstrip("/") == "https://www.bbc.com":
+        source = SECTIONS.get(topic, "https://www.bbc.com/" + topic.strip("/"))
+
+    key = (source, needle, limit, offset, topic)
     now = time()
     with _LOCK:
         cached = _CACHE.get(key)

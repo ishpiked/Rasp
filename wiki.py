@@ -1,4 +1,5 @@
 import json
+import re
 from threading import Lock
 from time import time
 from urllib.parse import quote, quote_plus, urlparse
@@ -39,6 +40,11 @@ def _title_from_url(url):
     return ""
 
 
+def _strip_html(text):
+    text = re.sub(r"<[^>]+>", " ", text or "")
+    return " ".join(text.split()).strip()
+
+
 def _search(query, limit, offset):
     api = (
         "https://en.wikipedia.org/w/api.php?action=query&list=search&format=json"
@@ -53,7 +59,7 @@ def _search(query, limit, offset):
                 "title": title,
                 "url": f"https://en.wikipedia.org/wiki/{quote(title.replace(' ', '_'))}",
                 "timestamp": row.get("timestamp", ""),
-                "snippet": " ".join((row.get("snippet") or "").replace('<span class="searchmatch">', "").replace("</span>", "").split()),
+                "snippet": _strip_html(row.get("snippet") or ""),
             }
         )
     return {
@@ -66,31 +72,70 @@ def _search(query, limit, offset):
     }
 
 
+def _images(title, limit=8):
+    url = (
+        "https://en.wikipedia.org/w/api.php?action=query&generator=images&format=json&redirects=1"
+        f"&titles={quote(title)}&gimlimit=20&prop=imageinfo&iiprop=url|extmetadata&iiurlwidth=1200"
+    )
+    try:
+        data = _fetch_json(url)
+    except Exception:
+        return []
+    pages = (data.get("query") or {}).get("pages", {})
+    out = []
+    for p in pages.values():
+        name = p.get("title", "")
+        lower = name.lower()
+        if lower.endswith(".svg") or "icon" in lower or "logo" in lower or "ambox" in lower:
+            continue
+        info = (p.get("imageinfo") or [{}])[0]
+        src = info.get("thumburl") or info.get("url") or ""
+        if not src or src.lower().endswith(".svg"):
+            continue
+        meta = info.get("extmetadata") or {}
+        caption = _strip_html((meta.get("ImageDescription") or {}).get("value", ""))
+        if not caption:
+            caption = _strip_html((meta.get("ObjectName") or {}).get("value", ""))
+        out.append({"src": src, "caption": caption[:300]})
+        if len(out) >= limit:
+            break
+    return out
+
+
 def _article(url):
     title = _title_from_url(url)
     if not title:
         return {"source": url, "error": "unsupported wikipedia URL"}
-    api = f"https://en.wikipedia.org/api/rest_v1/page/summary/{quote(title, safe='')}"
+    api = (
+        "https://en.wikipedia.org/w/api.php?action=query&prop=extracts|pageimages|info&inprop=url"
+        "&explaintext=1&redirects=1&format=json&piprop=original|thumbnail&pithumbsize=1200"
+        f"&titles={quote(title)}"
+    )
     data = _fetch_json(api)
-    image = ""
-    thumb = data.get("thumbnail") or {}
-    original = data.get("originalimage") or {}
-    if thumb.get("source"):
-        image = thumb.get("source")
-    elif original.get("source"):
-        image = original.get("source")
-    out = {
-        "source": data.get("content_urls", {}).get("desktop", {}).get("page", url),
-        "title": data.get("title", title.replace("_", " ")),
-        "timestamp": data.get("timestamp", ""),
-        "description": data.get("description", ""),
-        "content": [data.get("extract", "")] if data.get("extract") else [],
+    page = next(iter((data.get("query") or {}).get("pages", {}).values()), {})
+    extract = (page.get("extract") or "").strip()
+    paragraphs = [p.strip() for p in re.split(r"\n+", extract) if p.strip()]
+    paragraphs = [p for p in paragraphs if len(p) > 30][:60]
+
+    images = []
+    thumb = page.get("thumbnail") or {}
+    original = page.get("originalimage") or {}
+    thumb_src = thumb.get("source") or original.get("source") or ""
+    if thumb_src:
+        images.append({"src": thumb_src, "caption": ""})
+
+    for img in _images(page.get("title", title.replace("_", " "))):
+        if img["src"] not in {i["src"] for i in images}:
+            images.append(img)
+
+    return {
+        "source": page.get("fullurl") or url,
+        "title": page.get("title", title.replace("_", " ")),
+        "timestamp": page.get("touched", ""),
+        "description": "",
+        "images": images,
+        "content": paragraphs,
     }
-    if image:
-        out["images"] = [{"src": image, "caption": data.get("description", "")}]
-    else:
-        out["images"] = []
-    return out
 
 
 def scrape(link=None, query=None, limit=10, offset=0):
@@ -117,8 +162,6 @@ def scrape(link=None, query=None, limit=10, offset=0):
     elif _title_from_url(source) and _title_from_url(source) != "Main_Page":
         data = _article(source)
     else:
-        # Default: show featured/main-page style links via search-less trending fallback not available;
-        # return main page summary.
         data = _article("https://en.wikipedia.org/wiki/Main_Page")
 
     with _LOCK:

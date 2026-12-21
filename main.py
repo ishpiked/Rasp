@@ -27,7 +27,10 @@ async def read_root(link: str = "https://www.bbc.com/", query: str = ""):
         return JSONResponse(content={"error": str(exc)}, status_code=400)
     except Exception as exc:
         return JSONResponse(content={"error": str(exc)}, status_code=502)
-    return JSONResponse(content=data)
+    return JSONResponse(
+        content=data,
+        headers={"Cache-Control": "public, s-maxage=60, stale-while-revalidate=300"},
+    )
 
 
 if __name__ == "__main__":

@@ -1,13 +1,21 @@
 from html.parser import HTMLParser
+from threading import Lock
+from time import time
 from urllib.parse import urlparse
 from urllib.request import Request, urlopen
 
 DEFAULT_URL = "https://www.bbc.com/"
-TIMEOUT = 10
+TIMEOUT = 3
+CACHE_TTL = 120
+MAX_BYTES = 300000
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (compatible; rasp/1.0; +https://www.bbc.com/)",
     "Accept": "text/html,application/xhtml+xml",
+    "Accept-Encoding": "identity",
 }
+
+_CACHE = {}
+_LOCK = Lock()
 
 
 class _Parser(HTMLParser):
@@ -82,21 +90,28 @@ def _clean_link(link):
 
 def scrape(link=None, query=None):
     source = _clean_link(link)
+    needle = " ".join((query or "").lower().split())
+    key = (source, needle)
+    now = time()
+    with _LOCK:
+        cached = _CACHE.get(key)
+        if cached and now - cached[0] < CACHE_TTL:
+            return cached[1]
+
     req = Request(source, headers=HEADERS)
     with urlopen(req, timeout=TIMEOUT) as resp:
-        html = resp.read().decode("utf-8", errors="ignore")
+        html = resp.read(MAX_BYTES).decode("utf-8", errors="ignore")
 
     parser = _Parser()
     parser.feed(html)
 
     seen = set()
     stories = []
-    needle = " ".join((query or "").lower().split())
     for item in parser.links:
         url = item["url"]
         title = item["title"]
-        key = (title.lower(), url)
-        if key in seen:
+        item_key = (title.lower(), url)
+        if item_key in seen:
             continue
         if not _is_story(url):
             continue
@@ -104,7 +119,7 @@ def scrape(link=None, query=None):
             continue
         if needle and needle not in title.lower() and needle not in url.lower():
             continue
-        seen.add(key)
+        seen.add(item_key)
         stories.append(item)
 
     heading_set = {h.lower() for h in parser.headings}
@@ -114,4 +129,7 @@ def scrape(link=None, query=None):
         (ranked if item["title"].lower() in heading_set else rest).append(item)
 
     items = ranked + rest
-    return {"source": source, "query": query or "", "count": len(items), "items": items}
+    data = {"source": source, "query": query or "", "count": len(items), "items": items}
+    with _LOCK:
+        _CACHE[key] = (now, data)
+    return data

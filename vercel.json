@@ -1,4 +1,7 @@
 {
+  "regions": [
+    "lhr1"
+  ],
   "builds": [
     {
       "src": "main.py",

@@ -10,13 +10,16 @@ if not sys.dont_write_bytecode:
         os.execv(sys.executable, [sys.executable, "-B", *sys.argv])
 
 from fastapi import FastAPI
+from fastapi.responses import Response
 
-app = FastAPI()
+app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+
+BODY = b'{"message":"rasp is working"}'
 
 
 @app.get("/")
-def read_root():
-    return {"message": "rasp is working"}
+async def read_root():
+    return Response(content=BODY, media_type="application/json")
 
 
 if __name__ == "__main__":

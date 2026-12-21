@@ -20,8 +20,13 @@ A minimal FastAPI project served with Uvicorn and deployable on Vercel.
   - `search` (optional): search term. `query` is also accepted.
   - `limit` (optional): number of results (default `10`, max `20`)
   - `offset` (optional): result offset (default `0`)
-- `GET /link` — unified link scraper (auto-detects BBC/Wikipedia).
-  - `link` (required): URL to scrape (`bbc.com` or `wikipedia.org`)
+- `GET /link` — unified link scraper (auto-detects BBC/Wikipedia/Google News).
+  - `link` (required): URL to scrape (`bbc.com`, `wikipedia.org`, `news.google.com`)
+- `GET /news` — scrapes Google News RSS feed (JSON).
+  - `link` (optional): Google News URL (default: `https://news.google.com/home?hl=en-IN&gl=IN&ceid=IN:en`)
+  - `search` (optional): search term. `query` is also accepted.
+  - `limit` (optional): number of results (default `10`, max `20`)
+  - `offset` (optional): result offset (default `0`)
 
 Examples:
 - `/bbc?search=china&limit=10&offset=0`

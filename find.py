@@ -1,6 +1,7 @@
 from urllib.parse import urlparse
 
 import bbc
+import news
 import wiki
 
 
@@ -12,6 +13,11 @@ def _is_bbc(url):
 def _is_wiki(url):
     host = (urlparse(url).hostname or "").lower()
     return host.endswith("wikipedia.org")
+
+
+def _is_news(url):
+    host = (urlparse(url).hostname or "").lower()
+    return host == "news.google.com"
 
 
 def search(query, limit=10, offset=0):
@@ -64,4 +70,8 @@ def link(url):
         data = wiki.scrape(target, "", 10, 0)
         data["source_type"] = "wiki"
         return data
-    raise ValueError("unsupported link (supported: bbc.com, wikipedia.org)")
+    if _is_news(target):
+        data = news.scrape(target, "", 10, 0)
+        data["source_type"] = "news"
+        return data
+    raise ValueError("unsupported link (supported: bbc.com, wikipedia.org, news.google.com)")

@@ -5,7 +5,7 @@ from urllib.parse import urlparse
 from urllib.request import Request, urlopen
 
 DEFAULT_URL = "https://www.bbc.com/"
-TIMEOUT = 3
+TIMEOUT = 5
 CACHE_TTL = 120
 MAX_BYTES = 300000
 HEADERS = {
@@ -26,14 +26,36 @@ class _Parser(HTMLParser):
         self._in_a = False
         self._in_heading = False
         self._heading_text = []
+        self._in_h1 = False
+        self._h1 = []
+        self._in_p = False
+        self._p = []
+        self._in_time = False
+        self._time = []
+        self._skip = 0
         self.headings = []
         self.links = []
+        self.title = ""
+        self.paragraphs = []
+        self.times = []
 
     def handle_starttag(self, tag, attrs):
         attrs = dict(attrs)
+        if tag in ("script", "style", "noscript", "svg"):
+            self._skip += 1
+            return
+        if tag == "h1":
+            self._in_h1 = True
+            self._h1 = []
         if tag in ("h2", "h3"):
             self._in_heading = True
             self._heading_text = []
+        if tag == "p":
+            self._in_p = True
+            self._p = []
+        if tag == "time":
+            self._in_time = True
+            self._time = []
         if tag == "a":
             href = (attrs.get("href") or "").strip()
             if href.startswith("/"):
@@ -44,21 +66,51 @@ class _Parser(HTMLParser):
                 self._text = []
 
     def handle_data(self, data):
+        if self._skip:
+            return
         text = " ".join(data.split())
         if not text:
             return
+        if self._in_h1:
+            self._h1.append(text)
         if self._in_heading:
             self._heading_text.append(text)
+        if self._in_p:
+            self._p.append(text)
+        if self._in_time:
+            self._time.append(text)
         if self._in_a:
             self._text.append(text)
 
     def handle_endtag(self, tag):
+        if tag in ("script", "style", "noscript", "svg"):
+            if self._skip:
+                self._skip -= 1
+            return
+        if tag == "h1" and self._in_h1:
+            title = " ".join(self._h1).strip()
+            if title and not self.title:
+                self.title = title
+            self._in_h1 = False
+            self._h1 = []
         if tag in ("h2", "h3") and self._in_heading:
             title = " ".join(self._heading_text).strip()
             if title:
                 self.headings.append(title)
             self._in_heading = False
             self._heading_text = []
+        if tag == "p" and self._in_p:
+            text = " ".join(self._p).strip()
+            if text:
+                self.paragraphs.append(text)
+            self._in_p = False
+            self._p = []
+        if tag == "time" and self._in_time:
+            text = " ".join(self._time).strip()
+            if text:
+                self.times.append(text)
+            self._in_time = False
+            self._time = []
         if tag == "a" and self._in_a:
             title = " ".join(self._text).strip()
             if title and self._href:
@@ -86,6 +138,11 @@ def _clean_link(link):
     if parsed.scheme not in ("http", "https") or not (host == "bbc.com" or host.endswith(".bbc.com")):
         raise ValueError("link must be a bbc.com URL")
     return url
+
+
+def _is_article(url):
+    path = urlparse(url).path
+    return "/articles/" in path or "/article/" in path
 
 
 def scrape(link=None, query=None):
@@ -130,6 +187,33 @@ def scrape(link=None, query=None):
 
     items = ranked + rest
     data = {"source": source, "query": query or "", "count": len(items), "items": items}
+
+    if _is_article(source):
+        paragraphs = []
+        seen_p = set()
+        for text in parser.paragraphs:
+            if len(text) < 40:
+                continue
+            low = text.lower()
+            if low in seen_p:
+                continue
+            if low.startswith("copyright ") or "all rights reserved" in low:
+                continue
+            if needle and needle not in low and needle not in (parser.title or "").lower():
+                # keep article content even when query doesn't match paragraph; query filters links
+                pass
+            seen_p.add(low)
+            paragraphs.append(text)
+        data = {
+            "source": source,
+            "query": query or "",
+            "title": parser.title,
+            "date": parser.times[0] if parser.times else "",
+            "content": paragraphs,
+            "related_count": len(items),
+            "related": items,
+        }
+
     with _LOCK:
         _CACHE[key] = (now, data)
     return data

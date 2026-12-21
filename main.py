@@ -16,7 +16,6 @@ from fastapi.responses import JSONResponse
 
 import bbc
 import find
-import news
 import wiki
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
@@ -86,20 +85,6 @@ async def read_root(
         url = link or search or query
         try:
             data = await asyncio.to_thread(find.link, url)
-        except ValueError as exc:
-            return JSONResponse(content={"error": str(exc)}, status_code=400)
-        except Exception as exc:
-            return JSONResponse(content={"error": str(exc)}, status_code=502)
-        return JSONResponse(
-            content=data,
-            headers={"Cache-Control": "public, s-maxage=300, stale-while-revalidate=3600"},
-        )
-
-    if parts and parts[0] == "news":
-        term = search or query
-        src = link or "https://news.google.com/home?hl=en-IN&gl=IN&ceid=IN:en"
-        try:
-            data = await asyncio.to_thread(news.scrape, src, term, limit, offset)
         except ValueError as exc:
             return JSONResponse(content={"error": str(exc)}, status_code=400)
         except Exception as exc:

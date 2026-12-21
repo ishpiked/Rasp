@@ -15,6 +15,7 @@ from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 
 import bbc
+import wiki
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 
@@ -41,6 +42,22 @@ async def read_root(
         src = link or "https://www.bbc.com/"
         try:
             data = await asyncio.to_thread(bbc.scrape, src, term, limit, offset, topic)
+        except ValueError as exc:
+            return JSONResponse(content={"error": str(exc)}, status_code=400)
+        except Exception as exc:
+            return JSONResponse(content={"error": str(exc)}, status_code=502)
+        return JSONResponse(
+            content=data,
+            headers={"Cache-Control": "public, s-maxage=300, stale-while-revalidate=3600"},
+        )
+
+    if parts and parts[0] == "wiki":
+        term = search or query
+        if len(parts) >= 3 and parts[1] == "search":
+            term = term or parts[2]
+        src = link or "https://en.wikipedia.org/wiki/Main_Page"
+        try:
+            data = await asyncio.to_thread(wiki.scrape, src, term, limit, offset)
         except ValueError as exc:
             return JSONResponse(content={"error": str(exc)}, status_code=400)
         except Exception as exc:

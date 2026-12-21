@@ -11,6 +11,11 @@ A minimal FastAPI project served with Uvicorn and deployable on Vercel.
   - `filter` (optional): section feed/filter (e.g. `sport`, `news`, `business`, `technology`, `world`)
   - `limit` (optional): number of results to return (default `10`, max `20`)
   - `offset` (optional): result offset for pagination (default `0`)
+- `GET /wiki` — fetches Wikipedia results/articles (JSON).
+  - `link` (optional): Wikipedia article URL (default: `https://en.wikipedia.org/wiki/Main_Page`)
+  - `search` (optional): search term (uses Wikipedia search API). `query` is also accepted.
+  - `limit` (optional): number of results (default `10`, max `20`)
+  - `offset` (optional): result offset (default `0`)
 
 Examples:
 - `/bbc?search=china&limit=10&offset=0`

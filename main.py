@@ -19,19 +19,25 @@ import bbc
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 
 
-@app.get("/bbc")
-async def read_root(link: str = "https://www.bbc.com/", query: str = "", search: str = ""):
-    term = search or query
-    try:
-        data = await asyncio.to_thread(bbc.scrape, link, term)
-    except ValueError as exc:
-        return JSONResponse(content={"error": str(exc)}, status_code=400)
-    except Exception as exc:
-        return JSONResponse(content={"error": str(exc)}, status_code=502)
-    return JSONResponse(
-        content=data,
-        headers={"Cache-Control": "public, s-maxage=60, stale-while-revalidate=300"},
-    )
+@app.get("/{path:path}")
+async def read_root(path: str = "", link: str = "https://www.bbc.com/", query: str = "", search: str = ""):
+    if path == "bbc":
+        term = search or query
+        try:
+            data = await asyncio.to_thread(bbc.scrape, link, term)
+        except ValueError as exc:
+            return JSONResponse(content={"error": str(exc)}, status_code=400)
+        except Exception as exc:
+            return JSONResponse(content={"error": str(exc)}, status_code=502)
+        return JSONResponse(
+            content=data,
+            headers={"Cache-Control": "public, s-maxage=60, stale-while-revalidate=300"},
+        )
+
+    if path == "":
+        return JSONResponse(content={"message": "rasp is working"})
+
+    return JSONResponse(content={"error": "Not found"}, status_code=404)
 
 
 if __name__ == "__main__":

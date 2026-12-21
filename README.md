@@ -1,12 +1,18 @@
 # rasp
 
-A minimal FastAPI project served with Uvicorn.
+A minimal FastAPI project served with Uvicorn and deployable on Vercel.
 
-## Endpoint
+## Endpoints
 
-- `GET /bbc` — scrapes a BBC page and returns extracted story links as JSON (`source`, `query`, `count`, `items`).
+- `GET /` — health/home response: `{"message":"rasp is working"}`
+- `GET /bbc` — scrapes BBC pages and returns JSON.
   - `link` (optional): BBC URL to scrape (default: `https://www.bbc.com/`)
-  - `search` (optional): filter results by keyword (matches title/URL). `query` is also accepted as an alias.
+  - `search` (optional): keyword filter (matches title/URL). `query` is also accepted as an alias.
+
+### `/bbc` response
+
+- **Article page** (e.g. `/news/articles/...`): returns `source`, `query`, `title`, `date`, `timestamp`, `content`, `related_count`, `related`.
+- **Listing/search page** (e.g. BBC home): returns `source`, `query`, `count`, `items` (each item includes `title`, `url`, and `timestamp` when available).
 
 ## Local development
 
@@ -32,11 +38,11 @@ Or use the included launch scripts:
 run.cmd
 ```
 
-The server runs at `http://localhost:8000`.
+Server: `http://localhost:8000`
 
 ## Deploy to Vercel
 
-This project includes a `vercel.json` configured for the Vercel Python runtime.
+This project includes `vercel.json` configured for the Vercel Python runtime.
 
 ```bash
 vercel

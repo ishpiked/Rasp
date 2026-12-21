@@ -5,7 +5,7 @@ from urllib.parse import urlparse
 from urllib.request import Request, urlopen
 
 DEFAULT_URL = "https://www.bbc.com/"
-TIMEOUT = 4
+TIMEOUT = 6
 CACHE_TTL = 300
 MAX_BYTES = 180000
 HEADERS = {
@@ -196,22 +196,100 @@ def _extract_time(text):
     return ""
 
 
-def scrape(link=None, query=None):
+def _fetch_page(source):
+    req = Request(source, headers=HEADERS)
+    with urlopen(req, timeout=TIMEOUT) as resp:
+        return resp.read(MAX_BYTES).decode("utf-8", errors="ignore")
+
+
+def _collect_items(parser, needle):
+    seen = set()
+    stories = []
+    for item in parser.links:
+        url = item["url"]
+        title = item["title"]
+        item_key = (title.lower(), url)
+        if item_key in seen:
+            continue
+        if not _is_story(url):
+            continue
+        if len(title) < 15:
+            continue
+        if needle and needle not in title.lower() and needle not in url.lower():
+            continue
+        seen.add(item_key)
+        stories.append(item)
+
+    heading_set = {h.lower() for h in parser.headings}
+    ranked = []
+    rest = []
+    for item in stories:
+        (ranked if item["title"].lower() in heading_set else rest).append(item)
+
+    items = []
+    for item in ranked + rest:
+        entry = {"title": item["title"], "url": item["url"]}
+        ts = _extract_time(item["title"])
+        if ts:
+            entry["timestamp"] = ts
+        items.append(entry)
+    return items
+
+
+def scrape(link=None, query=None, limit=10, offset=0):
     source = _clean_link(link)
     needle = " ".join((query or "").lower().split())
-    key = (source, needle)
+    try:
+        limit = max(1, min(int(limit), 20))
+    except Exception:
+        limit = 10
+    try:
+        offset = max(0, int(offset))
+    except Exception:
+        offset = 0
+
+    key = (source, needle, limit, offset)
     now = time()
     with _LOCK:
         cached = _CACHE.get(key)
         if cached and now - cached[0] < CACHE_TTL:
             return cached[1]
 
-    req = Request(source, headers=HEADERS)
-    with urlopen(req, timeout=TIMEOUT) as resp:
-        html = resp.read(MAX_BYTES).decode("utf-8", errors="ignore")
+    # For search terms, use BBC search pages so we can go beyond the latest homepage links.
+    if needle and source.rstrip("/") == "https://www.bbc.com":
+        items = []
+        seen = set()
+        page = 1 + (offset // 10)
+        skip = offset % 10
+        while len(items) < (skip + limit) and page <= 10:
+            search_url = f"https://www.bbc.com/search?q={needle.replace(' ', '+')}&page={page}"
+            parser = _Parser()
+            parser.feed(_fetch_page(search_url))
+            page_items = _collect_items(parser, "")
+            if not page_items:
+                break
+            for item in page_items:
+                k = (item["title"].lower(), item["url"])
+                if k in seen:
+                    continue
+                seen.add(k)
+                items.append(item)
+            page += 1
+        window = items[skip : skip + limit]
+        data = {
+            "source": "https://www.bbc.com/search",
+            "query": query or "",
+            "limit": limit,
+            "offset": offset,
+            "count": len(window),
+            "items": window,
+        }
+        with _LOCK:
+            _CACHE[key] = (now, data)
+        return data
 
     parser = _Parser()
-    parser.feed(html)
+    parser.feed(_fetch_page(source))
 
     if _is_article(source):
         paragraphs = []
@@ -249,38 +327,16 @@ def scrape(link=None, query=None):
             _CACHE[key] = (now, data)
         return data
 
-    seen = set()
-    stories = []
-    for item in parser.links:
-        url = item["url"]
-        title = item["title"]
-        item_key = (title.lower(), url)
-        if item_key in seen:
-            continue
-        if not _is_story(url):
-            continue
-        if len(title) < 15:
-            continue
-        if needle and needle not in title.lower() and needle not in url.lower():
-            continue
-        seen.add(item_key)
-        stories.append(item)
-
-    heading_set = {h.lower() for h in parser.headings}
-    ranked = []
-    rest = []
-    for item in stories:
-        (ranked if item["title"].lower() in heading_set else rest).append(item)
-
-    items = []
-    for item in ranked + rest:
-        entry = {"title": item["title"], "url": item["url"]}
-        ts = _extract_time(item["title"])
-        if ts:
-            entry["timestamp"] = ts
-        items.append(entry)
-
-    data = {"source": source, "query": query or "", "count": len(items), "items": items}
+    items = _collect_items(parser, needle)
+    window = items[offset : offset + limit]
+    data = {
+        "source": source,
+        "query": query or "",
+        "limit": limit,
+        "offset": offset,
+        "count": len(window),
+        "items": window,
+    }
     with _LOCK:
         _CACHE[key] = (now, data)
     return data

@@ -7,12 +7,14 @@ A minimal FastAPI project served with Uvicorn and deployable on Vercel.
 - `GET /` — health/home response: `{"message":"rasp is working"}`
 - `GET /bbc` — scrapes BBC pages and returns JSON.
   - `link` (optional): BBC URL to scrape (default: `https://www.bbc.com/`)
-  - `search` (optional): keyword filter (matches title/URL). `query` is also accepted as an alias.
+  - `search` (optional): keyword search (uses BBC search results, includes older posts). `query` is also accepted as an alias.
+  - `limit` (optional): number of results to return (default `10`, max `20`)
+  - `offset` (optional): result offset for pagination (default `0`)
 
 ### `/bbc` response
 
 - **Article page** (e.g. `/news/articles/...`): returns `source`, `query`, `title`, `date`, `timestamp`, `images` (`src`, `caption`), `content`.
-- **Listing/search page** (e.g. BBC home): returns `source`, `query`, `count`, `items` (each item includes `title`, `url`, and `timestamp` when available).
+- **Listing/search page** (e.g. BBC home): returns `source`, `query`, `limit`, `offset`, `count`, `items` (each item includes `title`, `url`, and `timestamp` when available).
 
 ## Local development
 

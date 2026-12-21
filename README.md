@@ -10,9 +10,8 @@ A minimal FastAPI project served with Uvicorn and deployable on Vercel.
   - `search` (optional): keyword search (uses BBC search results, includes older posts). `query` is also accepted as an alias.
   - `limit` (optional): number of results to return (default `10`, max `20`)
   - `offset` (optional): result offset for pagination (default `0`)
-- `GET /reuters` — scrapes Reuters pages and returns JSON (same params as `/bbc`, default `link=https://www.reuters.com/`).
 
-### `/bbc` and `/reuters` response
+### `/bbc` response
 
 - **Article page** (e.g. `/news/articles/...`): returns `source`, `query`, `title`, `date`, `timestamp`, `images` (`src`, `caption`), `content`.
 - **Listing/search page** (e.g. BBC home): returns `source`, `query`, `limit`, `offset`, `count`, `items` (each item includes `title`, `url`, and `timestamp` when available).

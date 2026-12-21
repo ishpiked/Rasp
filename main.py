@@ -15,7 +15,6 @@ from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 
 import bbc
-import reuters
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 
@@ -43,21 +42,8 @@ async def read_root(
             headers={"Cache-Control": "public, s-maxage=300, stale-while-revalidate=3600"},
         )
 
-    if path == "reuters":
-        term = search or query
-        src = link or "https://www.reuters.com/"
-        try:
-            data = await asyncio.to_thread(reuters.scrape, src, term, limit, offset)
-        except ValueError as exc:
-            return JSONResponse(content={"error": str(exc)}, status_code=400)
-        except Exception as exc:
-            return JSONResponse(content={"error": str(exc)}, status_code=502)
-        return JSONResponse(
-            content=data,
-            headers={"Cache-Control": "public, s-maxage=300, stale-while-revalidate=3600"},
-        )
-
     if path == "":
+
         return JSONResponse(content={"message": "rasp is working"})
 
     return JSONResponse(content={"error": "Not found"}, status_code=404)

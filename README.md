@@ -4,7 +4,9 @@ A minimal FastAPI project served with Uvicorn.
 
 ## Endpoint
 
-- `GET /` — returns `{"message": "rasp is working"}`
+- `GET /bbc` — scrapes a BBC page and returns extracted story links as JSON (`source`, `query`, `count`, `items`).
+  - `link` (optional): BBC URL to scrape (default: `https://www.bbc.com/`)
+  - `query` (optional): filter results by keyword (matches title/URL)
 
 ## Local development
 

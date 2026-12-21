@@ -9,17 +9,25 @@ if not sys.dont_write_bytecode:
     if __name__ == "__main__":
         os.execv(sys.executable, [sys.executable, "-B", *sys.argv])
 
+import asyncio
+
 from fastapi import FastAPI
-from fastapi.responses import Response
+from fastapi.responses import JSONResponse
+
+import bbc
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 
-BODY = b'{"message":"rasp is working"}'
 
-
-@app.get("/")
-async def read_root():
-    return Response(content=BODY, media_type="application/json")
+@app.get("/bbc")
+async def read_root(link: str = "https://www.bbc.com/", query: str = ""):
+    try:
+        data = await asyncio.to_thread(bbc.scrape, link, query)
+    except ValueError as exc:
+        return JSONResponse(content={"error": str(exc)}, status_code=400)
+    except Exception as exc:
+        return JSONResponse(content={"error": str(exc)}, status_code=502)
+    return JSONResponse(content=data)
 
 
 if __name__ == "__main__":

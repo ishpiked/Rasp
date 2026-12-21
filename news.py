@@ -78,6 +78,15 @@ def scrape(link=None, query=None, limit=10, offset=0):
     except Exception:
         offset = 0
 
+    parsed = urlparse(source)
+    if "/rss/articles/" in parsed.path or "/articles/" in parsed.path:
+        return {
+            "source": source,
+            "error": "Google News article redirect URLs cannot be resolved directly. Use /news for the feed, or pass the publisher article URL to /link.",
+            "items": [],
+            "count": 0,
+        }
+
     rss = _rss_url(source, needle)
     key = (rss, limit, offset)
     now = time()

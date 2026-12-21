@@ -219,10 +219,11 @@ def _extract_time(text):
     return ""
 
 
-def _fetch_page(source):
+def _fetch_page(source, max_bytes=None):
+    limit = max_bytes or MAX_BYTES
     req = Request(source, headers=HEADERS)
     with urlopen(req, timeout=TIMEOUT) as resp:
-        return resp.read(MAX_BYTES).decode("utf-8", errors="ignore")
+        return resp.read(limit).decode("utf-8", errors="ignore")
 
 
 def _collect_items(parser, needle):
@@ -323,7 +324,8 @@ def scrape(link=None, query=None, limit=10, offset=0, topic=None):
         return data
 
     parser = _Parser()
-    parser.feed(_fetch_page(source))
+    size = 140000 if _is_article(source) else MAX_BYTES
+    parser.feed(_fetch_page(source, size))
 
     if _is_article(source):
         paragraphs = []

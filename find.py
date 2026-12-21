@@ -1,4 +1,6 @@
+from html.parser import HTMLParser
 from urllib.parse import urlparse
+from urllib.request import Request, urlopen
 
 import bbc
 import news
@@ -18,6 +20,142 @@ def _is_wiki(url):
 def _is_news(url):
     host = (urlparse(url).hostname or "").lower()
     return host == "news.google.com"
+
+
+class _Page(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self._skip = 0
+        self._in_h1 = False
+        self._h1 = []
+        self._in_p = False
+        self._p = []
+        self._in_title = False
+        self._title = []
+        self._in_figcaption = False
+        self._figcaption = []
+        self._in_figure = False
+        self._figure_img = ""
+        self.title = ""
+        self.h1 = ""
+        self.paragraphs = []
+        self.images = []
+        self.meta_image = ""
+        self.meta_desc = ""
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        if tag in ("script", "style", "noscript", "svg"):
+            self._skip += 1
+            return
+        if tag == "title":
+            self._in_title = True
+            self._title = []
+        if tag == "h1":
+            self._in_h1 = True
+            self._h1 = []
+        if tag == "p":
+            self._in_p = True
+            self._p = []
+        if tag == "figure":
+            self._in_figure = True
+            self._figure_img = ""
+            self._figcaption = []
+        if tag == "figcaption":
+            self._in_figcaption = True
+            self._figcaption = []
+        if tag == "meta":
+            key = (attrs.get("property") or attrs.get("name") or "").lower()
+            content = (attrs.get("content") or "").strip()
+            if content and key in ("og:image", "twitter:image") and not self.meta_image:
+                self.meta_image = content
+            if content and key in ("og:description", "description") and not self.meta_desc:
+                self.meta_desc = content
+        if tag == "img":
+            src = (attrs.get("src") or "").strip()
+            if src.startswith("//"):
+                src = "https:" + src
+            if src.startswith("http") and not src.lower().endswith(".svg"):
+                if self._in_figure and not self._figure_img:
+                    self._figure_img = src
+                elif not self._in_figure and not self.meta_image:
+                    pass
+
+    def handle_data(self, data):
+        if self._skip:
+            return
+        text = " ".join(data.split())
+        if not text:
+            return
+        if self._in_title:
+            self._title.append(text)
+        if self._in_h1:
+            self._h1.append(text)
+        if self._in_p:
+            self._p.append(text)
+        if self._in_figcaption:
+            self._figcaption.append(text)
+
+    def handle_endtag(self, tag):
+        if tag in ("script", "style", "noscript", "svg"):
+            if self._skip:
+                self._skip -= 1
+            return
+        if tag == "title" and self._in_title:
+            self.title = " ".join(self._title).strip()
+            self._in_title = False
+        if tag == "h1" and self._in_h1:
+            t = " ".join(self._h1).strip()
+            if t and not self.h1:
+                self.h1 = t
+            self._in_h1 = False
+        if tag == "p" and self._in_p:
+            t = " ".join(self._p).strip()
+            if t:
+                self.paragraphs.append(t)
+            self._in_p = False
+        if tag == "figcaption":
+            self._in_figcaption = False
+        if tag == "figure" and self._in_figure:
+            cap = " ".join(self._figcaption).strip()
+            if self._figure_img:
+                self.images.append({"src": self._figure_img, "caption": cap})
+            self._in_figure = False
+
+
+def _page(url):
+    parsed = urlparse(url)
+    if parsed.scheme not in ("http", "https"):
+        raise ValueError("unsupported link")
+    req = Request(url, headers={"User-Agent": "Mozilla/5.0 (compatible; rasp/1.0)", "Accept": "text/html,*/*"})
+    with urlopen(req, timeout=6) as resp:
+        html_text = resp.read(250000).decode("utf-8", errors="ignore")
+    p = _Page()
+    p.feed(html_text)
+    paragraphs = []
+    seen = set()
+    for t in p.paragraphs:
+        if len(t) < 40:
+            continue
+        k = t.lower()
+        if k in seen:
+            continue
+        seen.add(k)
+        paragraphs.append(t)
+    images = []
+    if p.meta_image:
+        images.append({"src": p.meta_image, "caption": ""})
+    for im in p.images:
+        if im["src"] not in {i["src"] for i in images}:
+            images.append(im)
+    return {
+        "source": url,
+        "source_type": "page",
+        "title": p.h1 or p.title,
+        "description": p.meta_desc,
+        "images": images[:10],
+        "content": paragraphs[:60],
+    }
 
 
 def search(query, limit=10, offset=0):
@@ -74,4 +212,4 @@ def link(url):
         data = news.scrape(target, "", 10, 0)
         data["source_type"] = "news"
         return data
-    raise ValueError("unsupported link (supported: bbc.com, wikipedia.org, news.google.com)")
+    return _page(target)

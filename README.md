@@ -11,7 +11,7 @@ A minimal FastAPI project served with Uvicorn and deployable on Vercel.
 
 ### `/bbc` response
 
-- **Article page** (e.g. `/news/articles/...`): returns `source`, `query`, `title`, `date`, `timestamp`, `content`.
+- **Article page** (e.g. `/news/articles/...`): returns `source`, `query`, `title`, `date`, `timestamp`, `images` (`src`, `caption`), `content`.
 - **Listing/search page** (e.g. BBC home): returns `source`, `query`, `count`, `items` (each item includes `title`, `url`, and `timestamp` when available).
 
 ## Local development

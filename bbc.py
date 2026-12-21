@@ -32,6 +32,10 @@ class _Parser(HTMLParser):
         self._p = []
         self._in_time = False
         self._time = []
+        self._in_figure = False
+        self._in_figcaption = False
+        self._figcaption = []
+        self._figure_img = ""
         self._skip = 0
         self.headings = []
         self.links = []
@@ -39,6 +43,7 @@ class _Parser(HTMLParser):
         self.paragraphs = []
         self.times = []
         self.timestamps = []
+        self.images = []
 
     def handle_starttag(self, tag, attrs):
         attrs = dict(attrs)
@@ -60,6 +65,25 @@ class _Parser(HTMLParser):
             dt = (attrs.get("datetime") or attrs.get("dateTime") or "").strip()
             if dt:
                 self.timestamps.append(dt)
+        if tag == "figure":
+            self._in_figure = True
+            self._figure_img = ""
+            self._figcaption = []
+        if tag == "figcaption":
+            self._in_figcaption = True
+            self._figcaption = []
+        if tag == "img":
+            src = (attrs.get("src") or "").strip()
+            srcset = (attrs.get("srcSet") or attrs.get("srcset") or "").strip()
+            pick = ""
+            if "ichef.bbci.co.uk" in src and "grey-placeholder" not in src:
+                pick = src
+            elif "ichef.bbci.co.uk" in srcset:
+                parts = [p.strip().split(" ")[0] for p in srcset.split(",") if "ichef.bbci.co.uk" in p]
+                if parts:
+                    pick = parts[-1]
+            if pick and self._in_figure and not self._figure_img:
+                self._figure_img = pick
         if tag == "a":
             href = (attrs.get("href") or "").strip()
             if href.startswith("/"):
@@ -83,6 +107,8 @@ class _Parser(HTMLParser):
             self._p.append(text)
         if self._in_time:
             self._time.append(text)
+        if self._in_figcaption:
+            self._figcaption.append(text)
         if self._in_a:
             self._text.append(text)
 
@@ -115,6 +141,15 @@ class _Parser(HTMLParser):
                 self.times.append(text)
             self._in_time = False
             self._time = []
+        if tag == "figcaption" and self._in_figcaption:
+            self._in_figcaption = False
+        if tag == "figure" and self._in_figure:
+            caption = " ".join(self._figcaption).strip()
+            if self._figure_img:
+                self.images.append({"src": self._figure_img, "caption": caption})
+            self._in_figure = False
+            self._figure_img = ""
+            self._figcaption = []
         if tag == "a" and self._in_a:
             title = " ".join(self._text).strip()
             if title and self._href:
@@ -193,12 +228,21 @@ def scrape(link=None, query=None):
                 continue
             seen_p.add(low)
             paragraphs.append(text)
+        images = []
+        seen_img = set()
+        for img in parser.images:
+            src = img.get("src", "")
+            if not src or src in seen_img:
+                continue
+            seen_img.add(src)
+            images.append({"src": src, "caption": img.get("caption", "")})
         data = {
             "source": source,
             "query": query or "",
             "title": parser.title,
             "date": parser.times[0] if parser.times else "",
             "timestamp": parser.timestamps[0] if parser.timestamps else (parser.times[0] if parser.times else ""),
+            "images": images,
             "content": paragraphs,
         }
         with _LOCK:

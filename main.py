@@ -16,6 +16,7 @@ from fastapi.responses import JSONResponse
 
 import bbc
 import find
+import weather
 import wiki
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
@@ -59,6 +60,20 @@ async def read_root(
         src = link or "https://en.wikipedia.org/wiki/Main_Page"
         try:
             data = await asyncio.to_thread(wiki.scrape, src, term, limit, offset)
+        except ValueError as exc:
+            return JSONResponse(content={"error": str(exc)}, status_code=400)
+        except Exception as exc:
+            return JSONResponse(content={"error": str(exc)}, status_code=502)
+        return JSONResponse(
+            content=data,
+            headers={"Cache-Control": "public, s-maxage=300, stale-while-revalidate=3600"},
+        )
+
+    if parts and parts[0] == "weather":
+        term = search or query
+        src = link or "https://www.accuweather.com/"
+        try:
+            data = await asyncio.to_thread(weather.scrape, src, term, limit, offset)
         except ValueError as exc:
             return JSONResponse(content={"error": str(exc)}, status_code=400)
         except Exception as exc:

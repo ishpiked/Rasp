@@ -6,7 +6,7 @@ A minimal FastAPI project served with Uvicorn.
 
 - `GET /bbc` — scrapes a BBC page and returns extracted story links as JSON (`source`, `query`, `count`, `items`).
   - `link` (optional): BBC URL to scrape (default: `https://www.bbc.com/`)
-  - `query` (optional): filter results by keyword (matches title/URL)
+  - `search` (optional): filter results by keyword (matches title/URL). `query` is also accepted as an alias.
 
 ## Local development
 

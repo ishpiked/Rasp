@@ -20,9 +20,10 @@ app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 
 
 @app.get("/bbc")
-async def read_root(link: str = "https://www.bbc.com/", query: str = ""):
+async def read_root(link: str = "https://www.bbc.com/", query: str = "", search: str = ""):
+    term = search or query
     try:
-        data = await asyncio.to_thread(bbc.scrape, link, query)
+        data = await asyncio.to_thread(bbc.scrape, link, term)
     except ValueError as exc:
         return JSONResponse(content={"error": str(exc)}, status_code=400)
     except Exception as exc:

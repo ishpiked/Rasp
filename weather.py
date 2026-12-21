@@ -159,21 +159,33 @@ def scrape(link=None, query=None, limit=10, offset=0):
         k = (title.lower(), url)
         if k in seen or len(title) < 8:
             continue
-        if needle and needle.lower() not in title.lower() and needle.lower() not in url.lower():
-            # keep non-search pages as-is
-            pass
         seen.add(k)
         items.append({"title": title, "url": url})
 
     window = items[offset: offset + limit]
+    content = p.paragraphs[:20]
+    title = p.title
+    headings = p.headings[:20]
+
+    # Fallback for markdown/blocked pages (e.g. consent wall)
+    if not window and not content:
+        lines = [ln.strip("# ").strip() for ln in html_text.splitlines() if ln.strip()]
+        lines = [
+            ln for ln in lines
+            if not ln.startswith("URL Source:") and not ln.startswith("Markdown Content:") and not ln.startswith("Final URL:")
+        ]
+        if lines and not title:
+            title = lines[0][:200]
+        content = [ln for ln in lines[1:40] if len(ln) > 30][:20]
+
     data = {
         "source": source,
         "query": needle,
-        "title": p.title,
-        "headings": p.headings[:20],
+        "title": title,
+        "headings": headings,
         "count": len(window),
         "items": window,
-        "content": p.paragraphs[:20],
+        "content": content,
     }
     with _LOCK:
         _CACHE[key] = (now, data)

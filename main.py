@@ -71,9 +71,10 @@ async def read_root(
 
     if parts and parts[0] == "weather":
         term = search or query
-        src = link or "https://www.weather.gov/"
+        if len(parts) >= 2 and not term:
+            term = parts[1]
         try:
-            data = await asyncio.to_thread(weather.scrape, src, term, limit, offset)
+            data = await asyncio.to_thread(weather.scrape, link, term, limit, offset)
         except ValueError as exc:
             return JSONResponse(content={"error": str(exc)}, status_code=400)
         except Exception as exc:

@@ -5,6 +5,7 @@ from threading import Lock
 from time import time
 from urllib.parse import quote_plus, urlparse
 from urllib.request import Request, urlopen
+from urllib.error import HTTPError, URLError
 
 DEFAULT_URL = "https://www.espn.in/"
 TIMEOUT = 10
@@ -962,7 +963,27 @@ def scrape(link=None, query=None, limit=10, offset=0, topic=None):
         if cached and now - cached[0] < CACHE_TTL:
             return cached[1]
 
-    html = _fetch(source)
+    try:
+        html = _fetch(source)
+    except HTTPError as e:
+        return {
+            "source": source,
+            "source_type": "espn",
+            "error": f"upstream unavailable ({e.code})",
+            "status": e.code,
+        }
+    except URLError as e:
+        return {
+            "source": source,
+            "source_type": "espn",
+            "error": f"upstream unavailable ({getattr(e, 'reason', e)})",
+        }
+    except Exception as e:
+        return {
+            "source": source,
+            "source_type": "espn",
+            "error": f"upstream unavailable ({e})",
+        }
     parser = _Parser()
     parser.feed(html)
 

@@ -31,7 +31,7 @@ import wiki
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 API_KEY = os.environ.get("RASP_API_KEY", "7050288267")
-BLOCKED_TEXT = "umm hmm cheeky boy"
+BLOCKED_TEXT = "eeh hee cheeky boy"
 STARTED_AT = time.time()
 
 

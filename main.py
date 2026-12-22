@@ -12,7 +12,7 @@ if not sys.dont_write_bytecode:
 import asyncio
 
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, PlainTextResponse
 
 import bbc
 import find
@@ -21,7 +21,7 @@ import wiki
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 API_KEY = os.environ.get("RASP_API_KEY", "put-your-api-key-here")
-BLOCKED = {"message": "umm hmm cheeky boy"}
+BLOCKED_TEXT = "umm hmm cheeky boy"
 
 
 @app.get("/{path:path}")
@@ -73,11 +73,11 @@ async def read_root(
         return JSONResponse(content={"message": "rasp is working"})
 
     if head in ("docs", "redoc", "openapi.json"):
-        return JSONResponse(content=BLOCKED, status_code=403)
+        return PlainTextResponse(BLOCKED_TEXT, status_code=403)
 
     given = key or request.query_params.get("api_key") or request.headers.get("x-api-key") or ""
     if not API_KEY or given != API_KEY:
-        return JSONResponse(content=BLOCKED, status_code=403)
+        return PlainTextResponse(BLOCKED_TEXT, status_code=403)
     if parts and parts[0] == "bbc":
         term = search or query
         topic = filter

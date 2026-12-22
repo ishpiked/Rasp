@@ -1,0 +1,143 @@
+import json, re
+from html.parser import HTMLParser
+from threading import Lock
+from time import time
+from urllib.parse import urlparse
+from urllib.request import Request, urlopen
+from urllib.error import HTTPError, URLError
+import xml.etree.ElementTree as ET
+
+DEFAULT_URL = "https://openai.com/news/"
+RSS_URL = "https://openai.com/news/rss.xml"
+TIMEOUT = 10
+CACHE_TTL = 300
+MAX_BYTES = 800000
+HEADERS = {"User-Agent":"Mozilla/5.0 (compatible; rasp/1.0)","Accept":"text/html,application/xml,*/*"}
+_CACHE={}; _LOCK=Lock()
+
+class _P(HTMLParser):
+    def __init__(self):
+        super().__init__(); self._skip=0; self._in_h1=False; self._h1=[]; self._in_p=False; self._p=[]
+        self._in_title=False; self._title=[]; self._in_time=False; self._time=[]; self._in_jsonld=False; self._ld=[]
+        self.title=""; self.h1=""; self.paragraphs=[]; self.times=[]; self.jsonld=[]
+    def handle_starttag(self,tag,attrs):
+        a=dict(attrs)
+        if tag in ("script","style","noscript","svg"):
+            self._skip+=1
+            if tag=="script" and "ld+json" in (a.get("type") or "").lower(): self._in_jsonld=True; self._ld=[]
+            return
+        if tag=="title": self._in_title=True; self._title=[]
+        if tag=="h1": self._in_h1=True; self._h1=[]
+        if tag=="p": self._in_p=True; self._p=[]
+        if tag=="time":
+            self._in_time=True; self._time=[]
+            dt=(a.get("datetime") or "").strip();
+            if dt: self.times.append(dt)
+    def handle_data(self,data):
+        if self._in_jsonld: self._ld.append(data)
+        if self._skip: return
+        t=" ".join(data.split());
+        if not t: return
+        if self._in_title: self._title.append(t)
+        if self._in_h1: self._h1.append(t)
+        if self._in_p: self._p.append(t)
+        if self._in_time: self._time.append(t)
+    def handle_endtag(self,tag):
+        if tag in ("script","style","noscript","svg"):
+            if self._in_jsonld and tag=="script":
+                raw="".join(self._ld).strip();
+                if raw: self.jsonld.append(raw)
+                self._in_jsonld=False; self._ld=[]
+            if self._skip: self._skip-=1
+            return
+        if tag=="title" and self._in_title: self.title=" ".join(self._title).strip(); self._in_title=False
+        if tag=="h1" and self._in_h1:
+            v=" ".join(self._h1).strip();
+            if v and not self.h1: self.h1=v
+            self._in_h1=False
+        if tag=="p" and self._in_p:
+            v=" ".join(self._p).strip();
+            if v: self.paragraphs.append(v)
+            self._in_p=False
+        if tag=="time" and self._in_time: self._in_time=False
+
+def _clean(url):
+    url=(url or "").strip() or DEFAULT_URL
+    p=urlparse(url); host=(p.hostname or "").lower()
+    if p.scheme not in ("http","https") or not (host=="openai.com" or host.endswith(".openai.com")):
+        raise ValueError("link must be an openai.com URL")
+    return url
+
+def _fetch(url, max_bytes=MAX_BYTES):
+    req=Request(url, headers=HEADERS)
+    with urlopen(req, timeout=TIMEOUT) as resp: return resp.read(max_bytes).decode("utf-8","ignore")
+
+def _rss_items(needle, limit, offset):
+    try:
+        xml=_fetch(RSS_URL, 1500000)
+    except Exception:
+        return [], 0
+    try:
+        root=ET.fromstring(xml)
+    except Exception:
+        return [], 0
+    items=[]
+    for item in root.findall('.//item'):
+        title=(item.findtext('title') or '').strip()
+        link=(item.findtext('link') or '').strip()
+        desc=re.sub('<[^>]+>',' ', (item.findtext('description') or ''))
+        desc=' '.join(desc.split()).strip()
+        date=(item.findtext('pubDate') or '').strip()
+        if needle and needle not in title.lower() and needle not in desc.lower() and needle not in link.lower():
+            continue
+        items.append({"title":title,"url":link,"date":date,"description":desc[:300]})
+    return items[offset:offset+limit], len(items)
+
+def _article(url):
+    html=_fetch(url)
+    p=_P(); p.feed(html)
+    date=""; desc=""
+    for raw in p.jsonld:
+        try: d=json.loads(raw)
+        except: continue
+        arr=d if isinstance(d,list) else [d]
+        for it in arr:
+            if isinstance(it,dict):
+                date=date or it.get('datePublished') or it.get('dateModified') or ''
+                desc=desc or it.get('description') or ''
+    if not date and p.times: date=p.times[0]
+    paras=[]; seen=set()
+    for t in p.paragraphs:
+        if len(t)<35: continue
+        k=t.lower()
+        if k in seen: continue
+        seen.add(k); paras.append(t)
+    return {"source":url,"source_type":"openai","title":p.h1 or p.title,"date":date,"description":" ".join(str(desc).split())[:400],"content":paras[:80]}
+
+def scrape(link=None, query=None, limit=10, offset=0, topic=None):
+    source=_clean(link); needle=" ".join((query or "").lower().split())
+    try: limit=max(1,min(int(limit),20))
+    except: limit=10
+    try: offset=max(0,int(offset))
+    except: offset=0
+    key=(source,needle,limit,offset); now=time()
+    with _LOCK:
+        c=_CACHE.get(key)
+        if c and now-c[0] < CACHE_TTL: return c[1]
+    path=urlparse(source).path.strip('/')
+    if path in ('news','') or path.startswith('news/'):
+        # if it's the listing page, use rss
+        if path == 'news' or path == '':
+            items,total=_rss_items(needle,limit,offset)
+            data={"source":source,"query":query or "","limit":limit,"offset":offset,"count":len(items),"items":items}
+        else:
+            # could be a specific category page - try rss then article
+            try:
+                data=_article(source)
+            except Exception:
+                items,total=_rss_items(needle,limit,offset)
+                data={"source":source,"query":query or "","limit":limit,"offset":offset,"count":len(items),"items":items}
+    else:
+        data=_article(source)
+    with _LOCK: _CACHE[key]=(now,data)
+    return data

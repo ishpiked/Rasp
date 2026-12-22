@@ -17,11 +17,15 @@ from fastapi.responses import JSONResponse, PlainTextResponse
 
 import aljazeera
 import bbc
+import deepmind
 import dw
 import espn
 import find
 import guardian
+import openai as openai_news
 import sky
+import techcrunch
+import telegram
 import weather
 import wiki
 
@@ -202,6 +206,50 @@ async def read_root(
         src = link or "https://news.sky.com/"
         try:
             data = await asyncio.to_thread(sky.scrape, src, term, limit, offset, topic)
+        except ValueError as exc:
+            return _json({"error": str(exc)}, started, status_code=400)
+        except Exception as exc:
+            return _json({"error": str(exc)}, started, status_code=502)
+        return _json(data, started, headers={"Cache-Control": "public, s-maxage=300, stale-while-revalidate=3600"})
+
+    if parts and parts[0] == "telegram":
+        term = search or query
+        src = link or "https://telegram.org/blog"
+        try:
+            data = await asyncio.to_thread(telegram.scrape, src, term, limit, offset)
+        except ValueError as exc:
+            return _json({"error": str(exc)}, started, status_code=400)
+        except Exception as exc:
+            return _json({"error": str(exc)}, started, status_code=502)
+        return _json(data, started, headers={"Cache-Control": "public, s-maxage=300, stale-while-revalidate=3600"})
+
+    if parts and parts[0] == "deepmind":
+        term = search or query
+        src = link or "https://deepmind.google/blog/"
+        try:
+            data = await asyncio.to_thread(deepmind.scrape, src, term, limit, offset)
+        except ValueError as exc:
+            return _json({"error": str(exc)}, started, status_code=400)
+        except Exception as exc:
+            return _json({"error": str(exc)}, started, status_code=502)
+        return _json(data, started, headers={"Cache-Control": "public, s-maxage=300, stale-while-revalidate=3600"})
+
+    if parts and parts[0] == "openai":
+        term = search or query
+        src = link or "https://openai.com/news/"
+        try:
+            data = await asyncio.to_thread(openai_news.scrape, src, term, limit, offset)
+        except ValueError as exc:
+            return _json({"error": str(exc)}, started, status_code=400)
+        except Exception as exc:
+            return _json({"error": str(exc)}, started, status_code=502)
+        return _json(data, started, headers={"Cache-Control": "public, s-maxage=300, stale-while-revalidate=3600"})
+
+    if parts and parts[0] == "techcrunch":
+        term = search or query
+        src = link or "https://techcrunch.com/"
+        try:
+            data = await asyncio.to_thread(techcrunch.scrape, src, term, limit, offset)
         except ValueError as exc:
             return _json({"error": str(exc)}, started, status_code=400)
         except Exception as exc:

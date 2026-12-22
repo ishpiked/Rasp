@@ -5,10 +5,14 @@ from urllib.request import Request, urlopen
 
 import aljazeera
 import bbc
+import deepmind
 import dw
 import espn
 import guardian
+import openai as openai_news
 import sky
+import techcrunch
+import telegram
 import wiki
 
 
@@ -45,6 +49,26 @@ def _is_guardian(url):
 def _is_sky(url):
     host = (urlparse(url).hostname or "").lower()
     return host == "news.sky.com" or host.endswith(".sky.com")
+
+
+def _is_telegram(url):
+    host = (urlparse(url).hostname or "").lower()
+    return host == "telegram.org" or host.endswith(".telegram.org")
+
+
+def _is_deepmind(url):
+    host = (urlparse(url).hostname or "").lower()
+    return "deepmind.google" in host
+
+
+def _is_openai(url):
+    host = (urlparse(url).hostname or "").lower()
+    return host == "openai.com" or host.endswith(".openai.com")
+
+
+def _is_techcrunch(url):
+    host = (urlparse(url).hostname or "").lower()
+    return host == "techcrunch.com" or host.endswith(".techcrunch.com")
 
 
 class _Page(HTMLParser):
@@ -273,5 +297,21 @@ def link(url):
     if _is_sky(target):
         data = sky.scrape(target, "", 10, 0)
         data["source_type"] = "sky"
+        return data
+    if _is_telegram(target):
+        data = telegram.scrape(target, "", 10, 0)
+        data["source_type"] = "telegram"
+        return data
+    if _is_deepmind(target):
+        data = deepmind.scrape(target, "", 10, 0)
+        data["source_type"] = "deepmind"
+        return data
+    if _is_openai(target):
+        data = openai_news.scrape(target, "", 10, 0)
+        data["source_type"] = "openai"
+        return data
+    if _is_techcrunch(target):
+        data = techcrunch.scrape(target, "", 10, 0)
+        data["source_type"] = "techcrunch"
         return data
     return _page(target)

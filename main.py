@@ -26,6 +26,12 @@ BLOCKED_TEXT = "umm hmm cheeky boy"
 STARTED_AT = time.time()
 
 
+def _json(content, started, status_code=200, headers=None):
+    if isinstance(content, dict):
+        content = {**content, "latency_ms": round((time.perf_counter() - started) * 1000, 2)}
+    return JSONResponse(content=content, status_code=status_code, headers=headers)
+
+
 @app.get("/{path:path}")
 async def read_root(
     request: Request,
@@ -75,7 +81,7 @@ async def read_root(
             ms = round((time.perf_counter() - started) * 1000, 2)
             uptime_s = round(time.time() - STARTED_AT, 2)
             return JSONResponse(content={"message": "ok", "latency_ms": ms, "uptime_s": uptime_s})
-        return JSONResponse(content={"message": "rasp is working"})
+        return _json({"message": "rasp is working"}, started)
 
     if head in ("docs", "redoc", "openapi.json"):
         return PlainTextResponse(BLOCKED_TEXT, status_code=403)
@@ -95,13 +101,10 @@ async def read_root(
         try:
             data = await asyncio.to_thread(bbc.scrape, src, term, limit, offset, topic)
         except ValueError as exc:
-            return JSONResponse(content={"error": str(exc)}, status_code=400)
+            return _json({"error": str(exc)}, started, status_code=400)
         except Exception as exc:
-            return JSONResponse(content={"error": str(exc)}, status_code=502)
-        return JSONResponse(
-            content=data,
-            headers={"Cache-Control": "public, s-maxage=300, stale-while-revalidate=3600"},
-        )
+            return _json({"error": str(exc)}, started, status_code=502)
+        return _json(data, started, headers={"Cache-Control": "public, s-maxage=300, stale-while-revalidate=3600"})
 
     if parts and parts[0] == "wiki":
         term = search or query
@@ -111,13 +114,10 @@ async def read_root(
         try:
             data = await asyncio.to_thread(wiki.scrape, src, term, limit, offset)
         except ValueError as exc:
-            return JSONResponse(content={"error": str(exc)}, status_code=400)
+            return _json({"error": str(exc)}, started, status_code=400)
         except Exception as exc:
-            return JSONResponse(content={"error": str(exc)}, status_code=502)
-        return JSONResponse(
-            content=data,
-            headers={"Cache-Control": "public, s-maxage=300, stale-while-revalidate=3600"},
-        )
+            return _json({"error": str(exc)}, started, status_code=502)
+        return _json(data, started, headers={"Cache-Control": "public, s-maxage=300, stale-while-revalidate=3600"})
 
     if parts and parts[0] == "weather":
         term = search or query
@@ -126,26 +126,20 @@ async def read_root(
         try:
             data = await asyncio.to_thread(weather.scrape, link, term, limit, offset)
         except ValueError as exc:
-            return JSONResponse(content={"error": str(exc)}, status_code=400)
+            return _json({"error": str(exc)}, started, status_code=400)
         except Exception as exc:
-            return JSONResponse(content={"error": str(exc)}, status_code=502)
-        return JSONResponse(
-            content=data,
-            headers={"Cache-Control": "public, s-maxage=300, stale-while-revalidate=3600"},
-        )
+            return _json({"error": str(exc)}, started, status_code=502)
+        return _json(data, started, headers={"Cache-Control": "public, s-maxage=300, stale-while-revalidate=3600"})
 
     if path == "search" or path.startswith("search="):
         term = path.split("=", 1)[1] if path.startswith("search=") else (search or query)
         try:
             data = await asyncio.to_thread(find.search, term, limit, offset)
         except ValueError as exc:
-            return JSONResponse(content={"error": str(exc)}, status_code=400)
+            return _json({"error": str(exc)}, started, status_code=400)
         except Exception as exc:
-            return JSONResponse(content={"error": str(exc)}, status_code=502)
-        return JSONResponse(
-            content=data,
-            headers={"Cache-Control": "public, s-maxage=300, stale-while-revalidate=3600"},
-        )
+            return _json({"error": str(exc)}, started, status_code=502)
+        return _json(data, started, headers={"Cache-Control": "public, s-maxage=300, stale-while-revalidate=3600"})
 
     if path == "link" or path.startswith("link="):
         url = path.split("=", 1)[1] if path.startswith("link=") else (link or search or query)
@@ -160,15 +154,12 @@ async def read_root(
         try:
             data = await asyncio.to_thread(find.link, url)
         except ValueError as exc:
-            return JSONResponse(content={"error": str(exc)}, status_code=400)
+            return _json({"error": str(exc)}, started, status_code=400)
         except Exception as exc:
-            return JSONResponse(content={"error": str(exc)}, status_code=502)
-        return JSONResponse(
-            content=data,
-            headers={"Cache-Control": "public, s-maxage=300, stale-while-revalidate=3600"},
-        )
+            return _json({"error": str(exc)}, started, status_code=502)
+        return _json(data, started, headers={"Cache-Control": "public, s-maxage=300, stale-while-revalidate=3600"})
 
-    return JSONResponse(content={"error": "Not found"}, status_code=404)
+    return _json({"error": "Not found"}, started, status_code=404)
 
 
 if __name__ == "__main__":

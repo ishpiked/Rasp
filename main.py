@@ -22,7 +22,7 @@ import weather
 import wiki
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
-API_KEY = os.environ.get("RASP_API_KEY", "put-your-api-key-here")
+API_KEY = os.environ.get("RASP_API_KEY", "7050288267")
 BLOCKED_TEXT = "umm hmm cheeky boy"
 STARTED_AT = time.time()
 
@@ -126,9 +126,10 @@ async def read_root(
         src = link or "https://www.espn.in/"
         if len(parts) >= 3 and parts[1] == "search":
             topic = topic or parts[2]
-        elif len(parts) == 3 and parts[2] in ("scoreboard", "scores", "leaderboard", "fixtures"):
+        elif len(parts) >= 3 and parts[1] != "search":
             topic = topic or parts[1]
-            src = link or f"https://www.espn.in/{parts[1]}/{parts[2]}"
+            extra = "/".join(parts[1:])
+            src = link or f"https://www.espn.in/{extra}"
         elif len(parts) == 2 and parts[1] != "":
             topic = topic or parts[1]
         try:

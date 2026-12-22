@@ -724,6 +724,204 @@ def _scoreboard(source, html):
     return out
 
 
+def _is_standings(url):
+    p = urlparse(url).path
+    return '/standings' in p or p.endswith('/table') or '/table/' in p
+
+
+def _is_stats(url):
+    p = urlparse(url).path
+    return '/stats' in p or '/statistics' in p or '/leaders' in p
+
+
+def _is_schedule(url):
+    p = urlparse(url).path
+    return '/schedule' in p or '/fixtures' in p
+
+
+def _is_teams(url):
+    p = urlparse(url).path
+    return p.endswith('/teams') or '/teams/' in p
+
+
+def _standings(source, html):
+    data = _fitt(html)
+    content = ((data.get("page") or {}).get("content") or {})
+    st = content.get("standings") or {}
+    out = {"source": source, "source_type": "espn_standings"}
+
+    # top-level metadata
+    for k in ("pageHeading", "leagueNameApi", "currentSeason", "md", "div"):
+        if st.get(k) not in (None, "", []):
+            out[k] = st.get(k)
+
+    seasons = st.get("seasons") or []
+    if isinstance(seasons, list) and seasons:
+        out["seasons"] = _compact(seasons, 0, 20)
+
+    # groups/standings can be nested
+    groups = st.get("groups")
+    tables = []
+    header_map = {}
+    if isinstance(groups, dict):
+        inner = groups.get("groups") or []
+        hdrs = groups.get("headers")
+        if isinstance(hdrs, dict):
+            # map index -> abbreviation/label
+            for name, meta in hdrs.items():
+                if isinstance(meta, dict) and isinstance(meta.get("i"), int):
+                    header_map[meta["i"]] = meta.get("a") or meta.get("t") or name
+            out["headers"] = [header_map[i] for i in sorted(header_map.keys())]
+        elif isinstance(hdrs, list):
+            out["headers"] = hdrs
+        groups_list = inner if isinstance(inner, list) else []
+    elif isinstance(groups, list):
+        groups_list = groups
+    else:
+        groups_list = []
+
+    for grp in groups_list[:30]:
+        if not isinstance(grp, dict):
+            continue
+        gname = grp.get("name") or grp.get("abbreviation") or ""
+        note = grp.get("note")
+        entries = grp.get("standings")
+        rows = []
+        if isinstance(entries, list):
+            raw_entries = entries
+        elif isinstance(entries, dict):
+            raw_entries = entries.get("entries") or []
+        else:
+            raw_entries = []
+
+        for e in raw_entries[:80]:
+            if not isinstance(e, dict):
+                continue
+            team = e.get("team") or {}
+            stats = e.get("stats") or []
+            stat_map = {}
+            if isinstance(stats, list):
+                for idx, s in enumerate(stats):
+                    if isinstance(s, dict):
+                        name = s.get("shortDisplayName") or s.get("abbreviation") or s.get("name") or s.get("displayName")
+                        val = s.get("displayValue") if s.get("displayValue") is not None else s.get("value")
+                        if name:
+                            stat_map[name] = val
+                    else:
+                        # plain value - map by header index
+                        name = header_map.get(idx, str(idx))
+                        stat_map[name] = s
+            elif isinstance(stats, dict):
+                stat_map = _compact(stats, 0, 20)
+            row = {
+                "team": team.get("displayName") or team.get("name"),
+                "abbrev": team.get("abbreviation") or team.get("shortDisplayName"),
+                "logo": (team.get("logos") or [{}])[0].get("href") if isinstance(team.get("logos"), list) and team.get("logos") else team.get("logo"),
+                "stats": stat_map,
+            }
+            if e.get("note"):
+                row["note"] = _compact(e.get("note"), 0, 5)
+            rows.append({k: v for k, v in row.items() if v not in (None, "", [], {})})
+
+        tables.append({k: v for k, v in {"name": gname, "note": note, "rows": rows}.items() if v not in (None, "", [], {})})
+
+    if tables:
+        out["groups"] = tables
+
+    # if nothing parsed, return compacted raw standings
+    if not tables and st:
+        out["raw"] = _compact(st, 0, 25)
+
+    return out
+
+
+def _stats_page(source, html):
+    data = _fitt(html)
+    content = ((data.get("page") or {}).get("content") or {})
+    stats = content.get("stats") or content.get("statistics") or content.get("leaders") or {}
+    out = {"source": source, "source_type": "espn_stats"}
+
+    # try common shapes
+    if not stats:
+        # look for any stats-ish key
+        for k in ("athleteStats", "teamStats", "stats", "leaders", "records"):
+            if content.get(k):
+                stats = content.get(k)
+                break
+
+    if isinstance(stats, dict):
+        # categories / groups
+        cats = stats.get("categories") or stats.get("groups") or stats.get("leaders") or []
+        parsed = []
+        if isinstance(cats, list):
+            for cat in cats[:20]:
+                if not isinstance(cat, dict):
+                    continue
+                name = cat.get("name") or cat.get("displayName") or cat.get("shortName")
+                leaders = cat.get("leaders") or cat.get("athletes") or cat.get("items") or []
+                rows = []
+                for it in leaders[:20]:
+                    if not isinstance(it, dict):
+                        continue
+                    athlete = it.get("athlete") or it.get("team") or {}
+                    row = {
+                        "name": athlete.get("displayName") or athlete.get("name") or it.get("name"),
+                        "team": (athlete.get("team") or {}).get("abbreviation") if isinstance(athlete.get("team"), dict) else None,
+                        "value": it.get("displayValue") or it.get("value"),
+                        "stats": it.get("statistics") or it.get("stats"),
+                    }
+                    rows.append({k: v for k, v in row.items() if v not in (None, "", [], {})})
+                parsed.append({k: v for k, v in {"category": name, "leaders": rows}.items() if v not in (None, "", [], {})})
+        if parsed:
+            out["categories"] = parsed
+        else:
+            out["data"] = _compact(stats, 0, 25)
+    elif isinstance(stats, list):
+        out["data"] = _compact(stats, 0, 25)
+
+    # also include standings-ish leaderboards if present
+    for k in ("standings", "glossary"):
+        if content.get(k) and k not in out:
+            out[k] = _compact(content.get(k), 0, 15)
+
+    if len(out) <= 2:
+        # fallback: compact whole content
+        out["content"] = _compact(content, 0, 20)
+    return out
+
+
+def _generic_espn(source, html):
+    data = _fitt(html)
+    content = ((data.get("page") or {}).get("content") or {})
+    meta = ((data.get("page") or {}).get("meta") or {})
+    out = {"source": source, "source_type": "espn_page"}
+    if meta.get("title"):
+        out["title"] = meta.get("title")
+    # try to expose known interesting blocks
+    interesting = [
+        "standings", "stats", "statistics", "leaders", "schedule", "teams", "athletes",
+        "news", "league", "leagues", "events", "results", "fixtures", "rankings",
+        "scoreboard", "gamepackage", "profile", "bio",
+    ]
+    picked = {}
+    for k in interesting:
+        if content.get(k):
+            picked[k] = _compact(content.get(k), 0, 20)
+    if picked:
+        out["data"] = picked
+    else:
+        # last resort: compact content with limited keys
+        keep = {}
+        for i, (k, v) in enumerate(content.items()):
+            if i > 20:
+                break
+            if k in ("navigation", "ads", "analytics", "tracking", "wheretowatchmenu"):
+                continue
+            keep[k] = _compact(v, 0, 10)
+        out["data"] = keep
+    return out
+
+
 def scrape(link=None, query=None, limit=10, offset=0, topic=None):
     source = _clean_link(link)
     needle = " ".join((query or "").lower().split())
@@ -780,7 +978,33 @@ def scrape(link=None, query=None, limit=10, offset=0, topic=None):
             _CACHE[key] = (now, data)
         return data
 
+    if _is_standings(source):
+        data = _standings(source, html)
+        with _LOCK:
+            _CACHE[key] = (now, data)
+        return data
+
+    if _is_stats(source):
+        data = _stats_page(source, html)
+        with _LOCK:
+            _CACHE[key] = (now, data)
+        return data
+
+    # schedule/teams/generic ESPN pages - try generic structured extraction
+    if _is_schedule(source) or _is_teams(source) or "/team/" in urlparse(source).path or "/leagues" in urlparse(source).path:
+        data = _generic_espn(source, html)
+        with _LOCK:
+            _CACHE[key] = (now, data)
+        return data
+
     window = _collect_items(parser, needle, limit, offset)
+    # if no story items found, try generic extraction (could be a league/team/stats page)
+    if not window:
+        generic = _generic_espn(source, html)
+        if generic.get("data"):
+            with _LOCK:
+                _CACHE[key] = (now, generic)
+            return generic
     data = {
         "source": source,
         "query": query or "",

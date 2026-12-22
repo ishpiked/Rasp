@@ -281,9 +281,15 @@ def _espn_search(q, per, offset):
                     name = str(ev.get("name") or "")
                     teams = " ".join(str(t.get("name") or t.get("abbrev") or "") for t in (ev.get("teams") or []))
                     hay = (name + " " + teams).lower()
-                    tokens = [t for t in re.split(r"\s+", ql) if t and t not in ("latest","match","game","today","vs","v")]
-                    if tokens and not any(t in hay for t in tokens):
-                        continue
+                    stop = {"latest","match","game","today","vs","v","in","the","of","a","an","for","to","and","on","at","with","from","news","live","update","updates"}
+                    tokens = [t for t in re.split(r"\s+", ql) if len(t) > 2 and t not in stop]
+                    if tokens:
+                        matches = sum(1 for t in tokens if t in hay)
+                        strong = any(len(t) >= 5 and t in hay for t in tokens)
+                        if matches == 0:
+                            continue
+                        if len(tokens) >= 2 and matches < 2 and not strong:
+                            continue
                     title = name or teams
                     status = ev.get("status") or ""
                     if status: title = f"{title} ({status})"
@@ -359,9 +365,19 @@ def search(query, limit=10, offset=0):
             it["_score"] = s
             scored.append(it)
         if q:
-            tokens = [t for t in re.split(r"\s+", q.lower()) if t]
-            # keep items that match query or have no searchable text fallback; prefer matches
-            matched = [it for it in scored if any(t in (str(it.get("title") or "") + " " + str(it.get("description") or "") + " " + str(it.get("url") or "")).lower() for t in tokens)]
+            stop = {"latest","match","game","today","vs","v","in","the","of","a","an","for","to","and","on","at","with","from","news","live","update","updates"}
+            tokens = [t for t in re.split(r"\s+", q.lower()) if len(t) > 2 and t not in stop] or [t for t in re.split(r"\s+", q.lower()) if t]
+            # keep items that match query; prefer stronger matches
+            def _matches(it):
+                hay = (str(it.get("title") or "") + " " + str(it.get("description") or "") + " " + str(it.get("url") or "")).lower()
+                m = sum(1 for t in tokens if t in hay)
+                strong = any(len(t) >= 5 and t in hay for t in tokens)
+                if m == 0:
+                    return False
+                if len(tokens) >= 2 and m < 2 and not strong:
+                    return False
+                return True
+            matched = [it for it in scored if _matches(it)]
             scored = matched if matched else scored
         scored.sort(key=lambda x: (x.get("_score", 0), x.get("_ts", "")), reverse=True)
         # clean internal fields

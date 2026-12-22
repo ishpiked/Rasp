@@ -202,6 +202,21 @@ def _page(url):
     }
 
 
+# Unified search sources. Add new providers here (one line) to include them automatically.
+SEARCH_SOURCES = [
+    ("bbc", lambda q, per, offset: bbc.scrape("https://www.bbc.com/", q, per, offset)),
+    ("aljazeera", lambda q, per, offset: aljazeera.scrape("https://www.aljazeera.com/", q, per, offset)),
+    ("guardian", lambda q, per, offset: guardian.scrape("https://www.theguardian.com/", q, per, offset)),
+    ("dw", lambda q, per, offset: dw.scrape("https://www.dw.com/en/", q, per, offset)),
+    ("wiki", lambda q, per, offset: wiki.scrape("https://en.wikipedia.org/wiki/Main_Page", q, per, offset) if q else {"items": []}),
+    ("techcrunch", lambda q, per, offset: techcrunch.scrape("https://techcrunch.com/", q, per, offset)),
+    ("openai", lambda q, per, offset: openai_news.scrape("https://openai.com/news/", q, per, offset)),
+    ("deepmind", lambda q, per, offset: deepmind.scrape("https://deepmind.google/blog/", q, per, offset)),
+    ("telegram", lambda q, per, offset: telegram.scrape("https://telegram.org/blog", q, per, offset)),
+    ("espn", lambda q, per, offset: espn.scrape("https://www.espn.in/", q, per, offset)),
+]
+
+
 def search(query, limit=10, offset=0):
     q = " ".join((query or "").split())
     try:
@@ -215,88 +230,29 @@ def search(query, limit=10, offset=0):
 
     per = max(3, min(6, limit))
 
-    def _bbc():
+    def _run(name, fn):
         try:
-            return ("bbc", bbc.scrape("https://www.bbc.com/", q, per, offset).get("items", []))
+            data = fn(q, per, offset) or {}
+            rows = data.get("items", []) if isinstance(data, dict) else []
+            return (name, list(rows or []))
         except Exception:
-            return ("bbc", [])
+            return (name, [])
 
-    def _wiki():
-        if not q:
-            return ("wiki", [])
-        try:
-            return ("wiki", wiki.scrape("https://en.wikipedia.org/wiki/Main_Page", q, per, offset).get("items", []))
-        except Exception:
-            return ("wiki", [])
-
-    def _aljazeera():
-        try:
-            return ("aljazeera", aljazeera.scrape("https://www.aljazeera.com/", q, per, offset).get("items", []))
-        except Exception:
-            return ("aljazeera", [])
-
-    def _guardian():
-        try:
-            return ("guardian", guardian.scrape("https://www.theguardian.com/", q, per, offset).get("items", []))
-        except Exception:
-            return ("guardian", [])
-
-    def _dw():
-        try:
-            return ("dw", dw.scrape("https://www.dw.com/en/", q, per, offset).get("items", []))
-        except Exception:
-            return ("dw", [])
-
-    def _techcrunch():
-        try:
-            return ("techcrunch", techcrunch.scrape("https://techcrunch.com/", q, per, offset).get("items", []))
-        except Exception:
-            return ("techcrunch", [])
-
-    def _openai():
-        try:
-            return ("openai", openai_news.scrape("https://openai.com/news/", q, per, offset).get("items", []))
-        except Exception:
-            return ("openai", [])
-
-    def _deepmind():
-        try:
-            return ("deepmind", deepmind.scrape("https://deepmind.google/blog/", q, per, offset).get("items", []))
-        except Exception:
-            return ("deepmind", [])
-
-    def _telegram():
-        try:
-            return ("telegram", telegram.scrape("https://telegram.org/blog", q, per, offset).get("items", []))
-        except Exception:
-            return ("telegram", [])
-
-    def _espn():
-        try:
-            return ("espn", espn.scrape("https://www.espn.in/", q, per, offset).get("items", []))
-        except Exception:
-            return ("espn", [])
-
-    jobs = [_bbc, _wiki, _aljazeera, _guardian, _dw, _techcrunch, _openai, _deepmind, _telegram, _espn]
     results = {}
-    with ThreadPoolExecutor(max_workers=len(jobs)) as ex:
-        futs = [ex.submit(fn) for fn in jobs]
+    with ThreadPoolExecutor(max_workers=len(SEARCH_SOURCES)) as ex:
+        futs = [ex.submit(_run, name, fn) for name, fn in SEARCH_SOURCES]
         for f in futs:
             try:
                 name, items_list = f.result()
             except Exception:
                 continue
-            results[name] = list(items_list or [])
+            results[name] = items_list
 
-    # priority order: news/world + reference + tech + sports (mixed)
-    order = ["bbc", "aljazeera", "guardian", "dw", "wiki", "techcrunch", "openai", "deepmind", "telegram", "espn"]
+    # Round-robin across every source that returned items (no source excluded).
+    order = [name for name, _ in SEARCH_SOURCES]
     buckets = []
     for name in order:
-        rows = []
-        for it in results.get(name, []):
-            if not isinstance(it, dict):
-                continue
-            rows.append({"source": name, **it})
+        rows = [{"source": name, **it} for it in results.get(name, []) if isinstance(it, dict)]
         if rows:
             buckets.append(rows)
 
@@ -306,8 +262,7 @@ def search(query, limit=10, offset=0):
         for bucket in buckets:
             if len(items) >= limit:
                 break
-            if bucket:
-                items.append(bucket.pop(0))
+            items.append(bucket.pop(0))
             if bucket:
                 next_buckets.append(bucket)
         buckets = next_buckets

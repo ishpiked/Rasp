@@ -3,7 +3,6 @@ from urllib.parse import urlparse
 from urllib.request import Request, urlopen
 
 import bbc
-import weather
 import wiki
 
 
@@ -15,11 +14,6 @@ def _is_bbc(url):
 def _is_wiki(url):
     host = (urlparse(url).hostname or "").lower()
     return host.endswith("wikipedia.org")
-
-
-def _is_weather(url):
-    host = (urlparse(url).hostname or "").lower()
-    return host.endswith("weather.gov")
 
 
 class _Page(HTMLParser):
@@ -207,9 +201,5 @@ def link(url):
     if _is_wiki(target):
         data = wiki.scrape(target, "", 10, 0)
         data["source_type"] = "wiki"
-        return data
-    if _is_weather(target):
-        data = weather.scrape(target, "", 10, 0)
-        data["source_type"] = "weather"
         return data
     return _page(target)

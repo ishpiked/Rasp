@@ -1,5 +1,8 @@
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 from html.parser import HTMLParser
+import re
 from urllib.parse import urlparse
 from urllib.request import Request, urlopen
 
@@ -202,6 +205,61 @@ def _page(url):
     }
 
 
+def _parse_dt(value):
+    if not value or not isinstance(value, str):
+        return None
+    s = value.strip()
+    if not s:
+        return None
+    try:
+        # ISO
+        iso = s.replace("Z", "+00:00")
+        dt = datetime.fromisoformat(iso)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.astimezone(timezone.utc)
+    except Exception:
+        pass
+    try:
+        dt = parsedate_to_datetime(s)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.astimezone(timezone.utc)
+    except Exception:
+        return None
+
+
+def _score_item(item, query, now):
+    title = str(item.get("title") or "")
+    desc = str(item.get("description") or item.get("snippet") or "")
+    url = str(item.get("url") or "")
+    hay = f"{title} {desc} {url}".lower()
+    score = 0.0
+
+    q = (query or "").strip().lower()
+    if q:
+        tokens = [t for t in re.split(r"\s+", q) if t]
+        if tokens:
+            hits = sum(1 for t in tokens if t in hay)
+            score += hits * 3.0
+            if q in hay:
+                score += 6.0
+            if q in title.lower():
+                score += 4.0
+    else:
+        # no query: prefer latest feeds
+        score += 1.0
+
+    dt = _parse_dt(item.get("date") or item.get("timestamp") or item.get("published"))
+    if dt:
+        age_days = max(0.0, (now - dt).total_seconds() / 86400.0)
+        # newer = higher score; decay over time
+        recency = max(0.0, 30.0 - age_days) / 30.0  # 0..1 over ~30 days
+        score += recency * 8.0
+        item["_ts"] = dt.isoformat()
+    return score
+
+
 # Unified search sources. Add new providers here (one line) to include them automatically.
 SEARCH_SOURCES = [
     ("bbc", lambda q, per, offset: bbc.scrape("https://www.bbc.com/", q, per, offset)),
@@ -228,7 +286,7 @@ def search(query, limit=10, offset=0):
     except Exception:
         offset = 0
 
-    per = max(3, min(6, limit))
+    per = max(4, min(8, limit if limit >= 6 else limit + 2))
 
     def _run(name, fn):
         try:
@@ -248,13 +306,32 @@ def search(query, limit=10, offset=0):
                 continue
             results[name] = items_list
 
+    now = datetime.now(timezone.utc)
     # Round-robin across every source that returned items (no source excluded).
     order = [name for name, _ in SEARCH_SOURCES]
     buckets = []
     for name in order:
         rows = [{"source": name, **it} for it in results.get(name, []) if isinstance(it, dict)]
-        if rows:
-            buckets.append(rows)
+        # score and sort within source (most relevant/latest first)
+        scored = []
+        for it in rows:
+            s = _score_item(it, q, now)
+            it["_score"] = s
+            scored.append(it)
+        if q:
+            tokens = [t for t in re.split(r"\s+", q.lower()) if t]
+            # keep items that match query or have no searchable text fallback; prefer matches
+            matched = [it for it in scored if any(t in (str(it.get("title") or "") + " " + str(it.get("description") or "") + " " + str(it.get("url") or "")).lower() for t in tokens)]
+            scored = matched if matched else scored
+        scored.sort(key=lambda x: (x.get("_score", 0), x.get("_ts", "")), reverse=True)
+        # clean internal fields
+        clean_rows = []
+        for it in scored:
+            it.pop("_score", None)
+            it.pop("_ts", None)
+            clean_rows.append(it)
+        if clean_rows:
+            buckets.append(clean_rows)
 
     items = []
     while len(items) < limit and buckets:

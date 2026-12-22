@@ -24,7 +24,10 @@ Set your key with the `RASP_API_KEY` environment variable.
   - `offset` (optional): result offset (default `0`)
 - `GET /search=<query>` — unified search (mixes BBC + Wikipedia results). Supports `limit` and `offset`.
 - `GET /link=<url>` — unified link scraper (auto-detects BBC/Wikipedia, or extracts generic pages). Use a scheme-less URL to avoid edge slash normalization (e.g. `/link=en.wikipedia.org/wiki/Von_Plotho`); `https://` is added automatically.
-- `GET /espn` - scrapes ESPN (espn.in) stories. Supports `link`, `search`, `filter`/topic (e.g. `football`, `cricket`, `nba`), `limit`, `offset`.
+- `GET /espn` - scrapes ESPN (espn.in) stories, scoreboards, and matches. Supports `link`, `search`, `filter`/topic, `limit`, `offset`.
+  - Stories: `/espn?limit=5&key=YOUR_KEY` or `/espn/football?limit=5&key=YOUR_KEY`
+  - Scoreboards: `/espn/football/scoreboard?key=YOUR_KEY`, `/espn/nba/scoreboard?key=YOUR_KEY`, `/espn/cricket/scores?key=YOUR_KEY`
+  - Match details (score/teams/summary/scorecard/commentary/stats when available): `/espn?link=<match-url>&key=YOUR_KEY` or `/link=<espn-match-url>&key=YOUR_KEY`
 - `GET /weather?search=<location>` - weather forecast via Open-Meteo (global). Also accepts `/weather/<location>`.
 
 Examples:

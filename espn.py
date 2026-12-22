@@ -7,9 +7,9 @@ from urllib.parse import quote_plus, urlparse
 from urllib.request import Request, urlopen
 
 DEFAULT_URL = "https://www.espn.in/"
-TIMEOUT = 8
-CACHE_TTL = 300
-MAX_BYTES = 350000
+TIMEOUT = 10
+CACHE_TTL = 180
+MAX_BYTES = 1500000
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (compatible; rasp/1.0)",
     "Accept": "text/html,application/xhtml+xml,application/json,*/*",
@@ -21,13 +21,33 @@ SECTIONS = {
     "cricket": "https://www.espn.in/cricket/",
     "nba": "https://www.espn.in/nba/",
     "nfl": "https://www.espn.in/nfl/",
+    "nhl": "https://www.espn.in/nhl/",
+    "mlb": "https://www.espn.in/mlb/",
     "tennis": "https://www.espn.in/tennis/",
     "f1": "https://www.espn.in/f1/",
     "formula1": "https://www.espn.in/f1/",
     "golf": "https://www.espn.in/golf/",
     "mma": "https://www.espn.in/mma/",
+    "ufc": "https://www.espn.in/mma/",
     "boxing": "https://www.espn.in/boxing/",
     "rugby": "https://www.espn.in/rugby/",
+    "olympics": "https://www.espn.in/olympics/",
+}
+
+SCOREBOARD = {
+    "football": "https://www.espn.in/football/scoreboard",
+    "soccer": "https://www.espn.in/football/scoreboard",
+    "cricket": "https://www.espn.in/cricket/scores",
+    "nba": "https://www.espn.in/nba/scoreboard",
+    "nfl": "https://www.espn.in/nfl/scoreboard",
+    "nhl": "https://www.espn.in/nhl/scoreboard",
+    "mlb": "https://www.espn.in/mlb/scoreboard",
+    "tennis": "https://www.espn.in/tennis/scoreboard",
+    "golf": "https://www.espn.in/golf/leaderboard",
+    "mma": "https://www.espn.in/mma/scoreboard",
+    "ufc": "https://www.espn.in/mma/scoreboard",
+    "boxing": "https://www.espn.in/boxing/scoreboard",
+    "rugby": "https://www.espn.in/rugby/scoreboard",
 }
 
 _CACHE = {}
@@ -78,8 +98,8 @@ class _Parser(HTMLParser):
             if href.startswith("/"):
                 href = "https://www.espn.in" + href
             if href.startswith("http://www.espn.in/"):
-                href = "https://www.espn.in/" + href[len("http://www.espn.in/"):]
-            if href.startswith("https://www.espn.in/") or href.startswith("https://www.espn.com/"):
+                href = "https://www.espn.in/" + href[len("http://www.espn.in/") :]
+            if "espn.in" in href or "espn.com" in href:
                 self._in_a = True
                 self._href = href
                 self._text = []
@@ -138,20 +158,64 @@ def _clean_link(link):
     url = (link or "").strip() or DEFAULT_URL
     parsed = urlparse(url)
     host = (parsed.hostname or "").lower()
-    if parsed.scheme not in ("http", "https") or not (host == "espn.in" or host.endswith(".espn.in") or host == "espn.com" or host.endswith(".espn.com")):
+    if parsed.scheme not in ("http", "https") or not (
+        host == "espn.in" or host.endswith(".espn.in") or host == "espn.com" or host.endswith(".espn.com")
+    ):
         raise ValueError("link must be an espn.in/espn.com URL")
     return url
 
 
 def _is_story(url):
-    path = urlparse(url).path
-    return "/story/_/id/" in path or "/story/" in path
+    p = urlparse(url).path
+    return "/story/_/id/" in p or "/story/" in p
 
 
-def _fetch(source):
+def _is_match(url):
+    p = urlparse(url).path
+    if any(x in p for x in ("/match/_/gameId/", "/game/_/gameId/", "/matchup/_/gameId/", "/fight/_/gameId/")):
+        return True
+    # cricket style: /cricket/series/.../game/... or /scorecard/...
+    if "/cricket/" in p and ("/game/" in p or "/scorecard/" in p):
+        return True
+    return False
+
+
+def _is_scoreboard(url):
+    p = urlparse(url).path
+    return p.endswith("/scoreboard") or p.endswith("/scores") or p.endswith("/leaderboard") or "/fixtures" in p
+
+
+def _fetch(source, max_bytes=None):
     req = Request(source, headers=HEADERS)
     with urlopen(req, timeout=TIMEOUT) as resp:
-        return resp.read(MAX_BYTES).decode("utf-8", errors="ignore")
+        return resp.read(max_bytes or MAX_BYTES).decode("utf-8", errors="ignore")
+
+
+def _fitt(html):
+    m = re.search(r"window\['__espnfitt__'\]\s*=\s*(\{.*?\});\s*</script>", html, re.S)
+    if not m:
+        m = re.search(r'window\["__espnfitt__"\]\s*=\s*(\{.*?\});\s*</script>', html, re.S)
+    if not m:
+        return {}
+    try:
+        return json.loads(m.group(1))
+    except Exception:
+        return {}
+
+
+def _initial_state(html):
+    m = re.search(r"window\['__INITIAL_STATE__'\]\s*=\s*(\{.*?\});\s*</script>", html, re.S)
+    if not m:
+        m = re.search(r'window\["__INITIAL_STATE__"\]\s*=\s*(\{.*?\});\s*</script>', html, re.S)
+    if not m:
+        # sometimes assigned without quotes/brackets
+        m = re.search(r"__INITIAL_STATE__\s*=\s*(\{.*?\});\s*(?:window\.|</script>)", html, re.S)
+    if not m:
+        return {}
+    try:
+        return json.loads(m.group(1))
+    except Exception:
+        return {}
 
 
 def _jsonld_news(parser):
@@ -177,8 +241,7 @@ def _image_from_ld(ld):
         return [{"src": img, "caption": ""}]
     if isinstance(img, dict):
         src = img.get("url") or img.get("contentUrl") or ""
-        if src:
-            return [{"src": src, "caption": ""}]
+        return [{"src": src, "caption": ""}] if src else []
     if isinstance(img, list):
         for it in img:
             if isinstance(it, str):
@@ -193,7 +256,6 @@ def _image_from_ld(ld):
 def _clean_title(title):
     t = " ".join((title or "").split()).strip()
     t = re.sub(r"\s*[-|]\s*ESPN\s*$", "", t, flags=re.I).strip()
-    # strip trailing mashed metadata like " 8h Name Name" or " 2d Reuters"
     t = re.sub(r"\s+\d+\s*(?:m|min|mins|h|hr|hrs|d|day|days)\b.*$", "", t, flags=re.I).strip()
     if len(t) > 140:
         cut = t[:140].rsplit(" ", 1)[0].strip()
@@ -204,12 +266,10 @@ def _clean_title(title):
 
 def _article(source, parser):
     ld = _jsonld_news(parser)
-    title = ld.get("headline") or parser.h1 or parser.title
-    title = _clean_title(title)
+    title = _clean_title(ld.get("headline") or parser.h1 or parser.title)
     desc = ld.get("description") or ""
     date = ld.get("datePublished") or ld.get("dateModified") or ""
     images = _image_from_ld(ld)
-
     paragraphs = []
     seen = set()
     for t in parser.paragraphs:
@@ -218,13 +278,10 @@ def _article(source, parser):
         low = t.lower()
         if low in seen:
             continue
-        if low.startswith("espn") and "terms of use" in low:
-            continue
         if "privacy policy" in low or "interest-based ads" in low:
             continue
         seen.add(low)
         paragraphs.append(t)
-
     return {
         "source": source,
         "source_type": "espn",
@@ -247,7 +304,6 @@ def _collect_items(parser, needle, limit, offset):
         if len(title) < 20:
             continue
         if url in seen:
-            # keep shorter/cleaner title
             for it in items:
                 if it["url"] == url and len(title) < len(it["title"]):
                     it["title"] = title
@@ -257,7 +313,415 @@ def _collect_items(parser, needle, limit, offset):
         seen.add(url)
         items.append({"title": title, "url": url})
     window = items[offset : offset + limit]
-    return window, len(items)
+    return window
+
+
+def _team(t):
+    if not isinstance(t, dict):
+        return {}
+    out = {
+        "id": t.get("id"),
+        "name": t.get("displayName") or t.get("name") or t.get("teamDisplayName"),
+        "short": t.get("shortDisplayName") or t.get("abbrev"),
+        "abbrev": t.get("abbrev"),
+        "logo": t.get("logo"),
+        "score": t.get("score"),
+    }
+    if t.get("recordSummary") or t.get("record"):
+        rec = t.get("recordSummary")
+        if not rec and isinstance(t.get("record"), list):
+            rec = next((r.get("displayValue") or r.get("summary") for r in t["record"] if isinstance(r, dict)), None)
+        if rec:
+            out["record"] = rec
+    for k in ("winner", "homeAway", "uid", "location", "color", "altColor"):
+        if t.get(k) is not None:
+            out[k] = t.get(k)
+    return {k: v for k, v in out.items() if v not in (None, "", [])}
+
+
+def _game_strip(gp):
+    gs = gp.get("gmStrp") or {}
+    status = gs.get("status") or {}
+    teams = [_team(t) for t in (gs.get("tms") or []) if isinstance(t, dict)]
+    out = {
+        "id": gs.get("gid") or gs.get("id"),
+        "date": gs.get("dt"),
+        "status": status.get("desc") or status.get("det") or gs.get("statusState"),
+        "status_detail": status.get("det"),
+        "state": status.get("state") or gs.get("statusState"),
+        "teams": teams,
+    }
+    # keep only useful extras
+    for k in ("nte", "league", "seasonType"):
+        if gs.get(k):
+            out[k] = gs.get(k)
+    return {k: v for k, v in out.items() if v not in (None, "", [], {})}
+
+
+def _game_info(gp):
+    gi = gp.get("gmInfo") or {}
+    out = {}
+    for k in ("dtTm", "loc", "cvrg", "attnd", "attnd_display"):
+        if gi.get(k):
+            out[k] = gi.get(k)
+    if isinstance(gi.get("locAddr"), dict):
+        out["location"] = gi.get("locAddr")
+    if gi.get("venue"):
+        out["venue"] = gi.get("venue")
+    if gi.get("refs") or gi.get("officials"):
+        out["officials"] = gi.get("refs") or gi.get("officials")
+    # sometimes officials are nested
+    if isinstance(gi.get("officials"), list):
+        names = []
+        for o in gi["officials"]:
+            if isinstance(o, dict):
+                n = o.get("displayName") or o.get("name")
+                if n:
+                    names.append(n)
+            elif isinstance(o, str):
+                names.append(o)
+        if names:
+            out["officials"] = names
+    return out
+
+
+def _compact(obj, depth=0, max_items=12):
+    # compact a nested structure to a reasonable size
+    if depth > 4:
+        return None
+    if isinstance(obj, (str, int, float, bool)) or obj is None:
+        if isinstance(obj, str) and len(obj) > 300:
+            return obj[:300] + "..."
+        return obj
+    if isinstance(obj, list):
+        out = []
+        for v in obj[:max_items]:
+            cv = _compact(v, depth + 1, max_items)
+            if cv not in (None, {}, []):
+                out.append(cv)
+        return out
+    if isinstance(obj, dict):
+        # drop heavy/noisy keys
+        drop = {"uid", "guid", "links", "lnk", "href", "logoDk", "ltMdColor", "dkMdColor", "isHome", "altColor", "teamColor"}
+        out = {}
+        for i, (k, v) in enumerate(obj.items()):
+            if i > 40:
+                break
+            if k in drop:
+                continue
+            cv = _compact(v, depth + 1, max_items)
+            if cv in (None, {}, []):
+                continue
+            out[k] = cv
+        return out
+    return str(obj)
+
+
+def _pick_sections(gp):
+    sections = {}
+    # summary/story
+    story = gp.get("gmStry") or gp.get("gameStory")
+    if isinstance(story, dict):
+        txt = story.get("headline") or story.get("description") or story.get("lstMdfdStr")
+        body = story.get("body") or story.get("story") or ""
+        if isinstance(body, list):
+            body = "\n".join(str(x.get("data") or x.get("text") or "") for x in body if isinstance(x, dict))
+        s = {"headline": txt, "text": (str(body)[:4000] if body else "")}
+        s = {k: v for k, v in s.items() if v}
+        if s:
+            sections["summary"] = s
+
+    # statistics
+    stats = gp.get("statistics") or gp.get("tmStats") or gp.get("boxscore")
+    if stats:
+        c = _compact(stats, 0, 20)
+        if c:
+            sections["statistics"] = c
+
+    # leaders
+    leaders = gp.get("gmLdrs") or gp.get("leaders")
+    if leaders:
+        c = _compact(leaders, 0, 10)
+        if c:
+            sections["leaders"] = c
+
+    # lineups / rosters
+    lineups = gp.get("lineUps") or gp.get("rosters")
+    if lineups:
+        c = _compact(lineups, 0, 30)
+        if c:
+            sections["lineups"] = c
+
+    # commentary / play by play
+    comm = gp.get("mtchCmmntry") or gp.get("commentary") or gp.get("plyByPly") or gp.get("allPly")
+    if comm:
+        c = _compact(comm, 0, 30)
+        if c:
+            sections["commentary"] = c
+
+    # timeline / key events
+    tml = gp.get("tmlne") or gp.get("keyEvents") or gp.get("scoringPlays")
+    if tml:
+        c = _compact(tml, 0, 30)
+        if c:
+            sections["timeline"] = c
+
+    # head to head
+    h2h = gp.get("headToHead")
+    if h2h:
+        c = _compact(h2h, 0, 10)
+        if c:
+            sections["head_to_head"] = c
+
+    # injuries
+    inj = gp.get("injrs") or gp.get("injuries")
+    if inj:
+        c = _compact(inj, 0, 20)
+        if c:
+            sections["injuries"] = c
+
+    # standings
+    st = gp.get("stndngs") or gp.get("standings")
+    if st:
+        c = _compact(st, 0, 20)
+        if c:
+            sections["standings"] = c
+
+    # pickcenter / odds
+    pc = gp.get("pickcenter") or gp.get("odds")
+    if pc:
+        c = _compact(pc, 0, 10)
+        if c:
+            sections["odds"] = c
+
+    # news links
+    news = gp.get("news")
+    if isinstance(news, dict):
+        arts = news.get("articles") or news.get("news") or []
+        links = []
+        for a in arts[:10]:
+            if not isinstance(a, dict):
+                continue
+            links.append({k: v for k, v in {
+                "headline": a.get("headline") or a.get("title"),
+                "description": a.get("description"),
+                "link": (a.get("links") or {}).get("web", {}).get("href") or (a.get("links") or {}).get("api", {}).get("news", {}).get("href") or a.get("link"),
+                "published": a.get("published"),
+            }.items() if v})
+        if links:
+            sections["news"] = links
+
+    return sections
+
+
+def _match(source, html):
+    data = _fitt(html)
+    gp = (((data.get("page") or {}).get("content") or {}).get("gamepackage") or {})
+    state = {}
+    if not gp:
+        state = _initial_state(html)
+        gp = (state.get("gamePackage") or {})
+    if not gp:
+        # fallback to generic parse
+        parser = _Parser()
+        parser.feed(html)
+        return _article(source, parser)
+
+    # cricket/initial-state shape
+    if "gameStrip" in gp or "matchDetails" in gp or "scorecardSummary" in gp:
+        return _cricket_match(source, gp, state)
+
+    out = {
+        "source": source,
+        "source_type": "espn_match",
+        "match": _game_strip(gp),
+        "info": _game_info(gp),
+    }
+    out.update(_pick_sections(gp))
+    meta = (data.get("page") or {}).get("meta") or {}
+    if meta.get("title"):
+        out["title"] = meta.get("title")
+    return {k: v for k, v in out.items() if v not in (None, "", [], {})}
+
+
+def _cricket_match(source, gp, state=None):
+    state = state or {}
+    strip = gp.get("gameStrip") or {}
+    # teams from gameStrip (can be list or dict with home/away)
+    raw_teams = strip.get("teams") or []
+    if isinstance(raw_teams, dict):
+        raw_teams = [raw_teams.get("away"), raw_teams.get("home")]
+    teams = []
+    for t in raw_teams:
+        if not isinstance(t, dict):
+            continue
+        teams.append({k: v for k, v in {
+            "name": t.get("name") or t.get("displayName"),
+            "abbrev": t.get("abbrev") or t.get("abbreviation"),
+            "score": t.get("score") or t.get("scoreString") or t.get("runDetails"),
+            "overs": t.get("overDetails"),
+            "logo": t.get("logo"),
+            "winner": t.get("winner") if t.get("winner") not in ("false", False, "0") else None,
+            "homeAway": "home" if t.get("isHome") else ("away" if t.get("isHome") is False else t.get("homeAway")),
+        }.items() if v not in (None, "", [])})
+
+    status = strip.get("status") or strip.get("gameStatus") or {}
+    if isinstance(status, str):
+        status = {"text": status}
+    match = {k: v for k, v in {
+        "title": strip.get("header") or strip.get("title") or strip.get("description") or gp.get("matchShortName"),
+        "status": status.get("text") or status.get("detail") or status.get("description") or gp.get("gameStatusText"),
+        "state": status.get("state") or gp.get("gameState"),
+        "note": strip.get("status") if isinstance(strip.get("status"), str) else None,
+        "teams": teams,
+        "toss": gp.get("tossStatus"),
+        "result": gp.get("gameStatusText") or strip.get("result"),
+    }.items() if v not in (None, "", [], {})}
+
+    info = _compact(gp.get("matchDetails") or {}, 0, 20) or {}
+
+    out = {
+        "source": source,
+        "source_type": "espn_cricket_match",
+        "title": gp.get("matchShortName") or (strip.get("title") if isinstance(strip.get("title"), str) else None),
+        "match": match,
+        "info": info,
+    }
+
+    # summary
+    summary = gp.get("summary") or gp.get("scorecardSummary")
+    if summary:
+        out["summary"] = _compact(summary, 0, 20)
+
+    # scorecard
+    scorecard = gp.get("scorecard") or gp.get("innings")
+    if scorecard:
+        out["scorecard"] = _compact(scorecard, 0, 30)
+
+    # rosters
+    rosters = gp.get("rosters")
+    if rosters:
+        out["rosters"] = _compact(rosters, 0, 30)
+
+    # commentary
+    comm = gp.get("partCommentary") or gp.get("commentary")
+    if comm:
+        out["commentary"] = _compact(comm, 0, 30)
+
+    # article
+    art = gp.get("article")
+    if isinstance(art, dict):
+        a = {k: v for k, v in {
+            "headline": art.get("headline") or art.get("title"),
+            "description": art.get("description") or art.get("summary"),
+            "published": art.get("published") or art.get("lastModified"),
+        }.items() if v}
+        body = art.get("body") or art.get("story")
+        if isinstance(body, str) and body:
+            a["text"] = body[:4000]
+        if a:
+            out["article"] = a
+
+    return {k: v for k, v in out.items() if v not in (None, "", [], {})}
+
+
+def _scoreboard(source, html):
+    data = _fitt(html)
+    sb = (((data.get("page") or {}).get("content") or {}).get("scoreboard") or {})
+    if not sb:
+        sb = (((data.get("page") or {}).get("content") or {}).get("gamepackage") or {})
+
+    raw_events = sb.get("evts") or sb.get("events") or []
+    if not raw_events and isinstance(sb.get("gmsByLeague"), list):
+        for grp in sb.get("gmsByLeague") or []:
+            if isinstance(grp, dict):
+                raw_events.extend(grp.get("evts") or grp.get("events") or [])
+
+    events = []
+    for ev in raw_events[:40]:
+        if not isinstance(ev, dict):
+            continue
+        comps = ev.get("competitors") or ev.get("comps") or []
+        teams = []
+        for c in comps:
+            if not isinstance(c, dict):
+                continue
+            t = c.get("team") or {}
+            # football scoreboard shape has team fields directly on competitor
+            name = t.get("displayName") or t.get("name") or c.get("displayName") or c.get("name")
+            abbrev = t.get("abbreviation") or t.get("abbrev") or c.get("abbrev")
+            logo = t.get("logo") or c.get("logo")
+            rec = None
+            records = c.get("records") or t.get("record")
+            if isinstance(records, list) and records:
+                rec = records[0].get("summary") or records[0].get("displayValue")
+            elif isinstance(records, str):
+                rec = records
+            teams.append({k: v for k, v in {
+                "name": name,
+                "abbrev": abbrev,
+                "logo": logo,
+                "score": c.get("score"),
+                "homeAway": c.get("homeAway"),
+                "winner": c.get("winner"),
+                "record": rec,
+            }.items() if v not in (None, "", [])})
+        status = ev.get("status") or {}
+        stype = status.get("type") or {} if isinstance(status, dict) else {}
+        if not isinstance(stype, dict):
+            stype = {}
+        status_text = (stype.get("shortDetail") or stype.get("description") or stype.get("name")
+                       or (status.get("desc") if isinstance(status, dict) else None)
+                       or (status.get("detail") if isinstance(status, dict) else None))
+        state = stype.get("state") or (status.get("state") if isinstance(status, dict) else None)
+        link = ev.get("link")
+        if not link and isinstance(ev.get("links"), list) and ev["links"]:
+            link = ev["links"][0].get("href")
+        if isinstance(link, str) and link.startswith('/'):
+            link = 'https://www.espn.in' + link
+        item = {k: v for k, v in {
+            "id": ev.get("id"),
+            "name": ev.get("name") or ev.get("shortName"),
+            "date": ev.get("date"),
+            "status": status_text,
+            "state": state,
+            "venue": (ev.get("vnue") or {}).get("fullName") if isinstance(ev.get("vnue"), dict) else None,
+            "teams": teams,
+            "link": link,
+        }.items() if v not in (None, "", [], {})}
+        if item:
+            events.append(item)
+
+    links = []
+    if not events:
+        parser = _Parser()
+        parser.feed(html)
+        seen = set()
+        junk = {"summary", "gamecast", "box score", "play-by-play", "commentary", "highlights", "recap", "scorecard", "report", "videos", "photos"}
+        for it in parser.links:
+            u = it["url"].split("?", 1)[0]
+            if not _is_match(u) or u in seen:
+                continue
+            title = _clean_title(it["title"])
+            if title.lower() in junk:
+                continue
+            seen.add(u)
+            links.append({"title": title, "url": u})
+            if len(links) >= 30:
+                break
+
+    out = {"source": source, "source_type": "espn_scoreboard"}
+    leagues = sb.get("leaguesDropdown") or sb.get("dropdownDefault")
+    if leagues:
+        out["league"] = leagues if isinstance(leagues, str) else _compact(leagues, 0, 10)
+    if events:
+        out["count"] = len(events)
+        out["events"] = events
+    if links:
+        out["matches"] = links
+    if not events and not links:
+        out["note"] = "No structured scoreboard data found"
+    return out
 
 
 def scrape(link=None, query=None, limit=10, offset=0, topic=None):
@@ -275,7 +739,13 @@ def scrape(link=None, query=None, limit=10, offset=0, topic=None):
 
     base = urlparse(source).path in ("", "/")
     if topic and base:
+        # allow /espn?scores=cricket or /espn/cricket style
         source = SECTIONS.get(topic, "https://www.espn.in/" + topic.strip("/") + "/")
+
+    # topic can also request scoreboard
+    if topic and topic.endswith(" scores"):
+        t = topic.replace(" scores", "").strip()
+        source = SCOREBOARD.get(t, source)
 
     key = (source, needle, limit, offset, topic)
     now = time()
@@ -284,8 +754,25 @@ def scrape(link=None, query=None, limit=10, offset=0, topic=None):
         if cached and now - cached[0] < CACHE_TTL:
             return cached[1]
 
+    html = _fetch(source)
     parser = _Parser()
-    parser.feed(_fetch(source))
+    parser.feed(html)
+
+    if _is_match(source):
+        data = _match(source, html)
+        with _LOCK:
+            _CACHE[key] = (now, data)
+        return data
+
+    if _is_scoreboard(source):
+        data = _scoreboard(source, html)
+        # allow filtering scoreboard links by needle
+        if needle and data.get("matches"):
+            data["matches"] = [m for m in data["matches"] if needle in (m.get("title","" ).lower() + " " + m.get("url","" ).lower())][:limit]
+            data["count"] = len(data["matches"])
+        with _LOCK:
+            _CACHE[key] = (now, data)
+        return data
 
     if _is_story(source):
         data = _article(source, parser)
@@ -293,7 +780,7 @@ def scrape(link=None, query=None, limit=10, offset=0, topic=None):
             _CACHE[key] = (now, data)
         return data
 
-    window, total = _collect_items(parser, needle, limit, offset)
+    window = _collect_items(parser, needle, limit, offset)
     data = {
         "source": source,
         "query": query or "",

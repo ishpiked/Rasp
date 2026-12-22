@@ -123,11 +123,14 @@ async def read_root(
     if parts and parts[0] == "espn":
         term = search or query
         topic = filter
+        src = link or "https://www.espn.in/"
         if len(parts) >= 3 and parts[1] == "search":
             topic = topic or parts[2]
+        elif len(parts) == 3 and parts[2] in ("scoreboard", "scores", "leaderboard", "fixtures"):
+            topic = topic or parts[1]
+            src = link or f"https://www.espn.in/{parts[1]}/{parts[2]}"
         elif len(parts) == 2 and parts[1] != "":
             topic = topic or parts[1]
-        src = link or "https://www.espn.in/"
         try:
             data = await asyncio.to_thread(espn.scrape, src, term, limit, offset, topic)
         except ValueError as exc:

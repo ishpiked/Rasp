@@ -4,6 +4,7 @@ from urllib.parse import urlparse
 from urllib.request import Request, urlopen
 
 import bbc
+import espn
 import wiki
 
 
@@ -15,6 +16,11 @@ def _is_bbc(url):
 def _is_wiki(url):
     host = (urlparse(url).hostname or "").lower()
     return host.endswith("wikipedia.org")
+
+
+def _is_espn(url):
+    host = (urlparse(url).hostname or "").lower()
+    return host == "espn.in" or host.endswith(".espn.in") or host == "espn.com" or host.endswith(".espn.com")
 
 
 class _Page(HTMLParser):
@@ -223,5 +229,9 @@ def link(url):
     if _is_wiki(target):
         data = wiki.scrape(target, "", 10, 0)
         data["source_type"] = "wiki"
+        return data
+    if _is_espn(target):
+        data = espn.scrape(target, "", 10, 0)
+        data["source_type"] = "espn"
         return data
     return _page(target)

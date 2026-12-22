@@ -16,6 +16,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, PlainTextResponse
 
 import bbc
+import espn
 import find
 import weather
 import wiki
@@ -113,6 +114,22 @@ async def read_root(
         src = link or "https://en.wikipedia.org/wiki/Main_Page"
         try:
             data = await asyncio.to_thread(wiki.scrape, src, term, limit, offset)
+        except ValueError as exc:
+            return _json({"error": str(exc)}, started, status_code=400)
+        except Exception as exc:
+            return _json({"error": str(exc)}, started, status_code=502)
+        return _json(data, started, headers={"Cache-Control": "public, s-maxage=300, stale-while-revalidate=3600"})
+
+    if parts and parts[0] == "espn":
+        term = search or query
+        topic = filter
+        if len(parts) >= 3 and parts[1] == "search":
+            topic = topic or parts[2]
+        elif len(parts) == 2 and parts[1] != "":
+            topic = topic or parts[1]
+        src = link or "https://www.espn.in/"
+        try:
+            data = await asyncio.to_thread(espn.scrape, src, term, limit, offset, topic)
         except ValueError as exc:
             return _json({"error": str(exc)}, started, status_code=400)
         except Exception as exc:

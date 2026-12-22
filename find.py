@@ -10,7 +10,6 @@ import dw
 import espn
 import guardian
 import openai as openai_news
-import sky
 import techcrunch
 import telegram
 import wiki
@@ -45,10 +44,6 @@ def _is_guardian(url):
     host = (urlparse(url).hostname or "").lower()
     return host == "theguardian.com" or host.endswith(".theguardian.com")
 
-
-def _is_sky(url):
-    host = (urlparse(url).hostname or "").lower()
-    return host == "news.sky.com" or host.endswith(".sky.com")
 
 
 def _is_telegram(url):
@@ -293,10 +288,6 @@ def link(url):
     if _is_guardian(target):
         data = guardian.scrape(target, "", 10, 0)
         data["source_type"] = "guardian"
-        return data
-    if _is_sky(target):
-        data = sky.scrape(target, "", 10, 0)
-        data["source_type"] = "sky"
         return data
     if _is_telegram(target):
         data = telegram.scrape(target, "", 10, 0)

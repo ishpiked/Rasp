@@ -23,7 +23,6 @@ import espn
 import find
 import guardian
 import openai as openai_news
-import sky
 import techcrunch
 import telegram
 import weather
@@ -190,22 +189,6 @@ async def read_root(
         src = link or "https://www.theguardian.com/"
         try:
             data = await asyncio.to_thread(guardian.scrape, src, term, limit, offset, topic)
-        except ValueError as exc:
-            return _json({"error": str(exc)}, started, status_code=400)
-        except Exception as exc:
-            return _json({"error": str(exc)}, started, status_code=502)
-        return _json(data, started, headers={"Cache-Control": "public, s-maxage=300, stale-while-revalidate=3600"})
-
-    if parts and parts[0] == "sky":
-        term = search or query
-        topic = filter
-        if len(parts) >= 3 and parts[1] == "search":
-            topic = topic or parts[2]
-        elif len(parts) == 2 and parts[1] != "":
-            topic = topic or parts[1]
-        src = link or "https://news.sky.com/"
-        try:
-            data = await asyncio.to_thread(sky.scrape, src, term, limit, offset, topic)
         except ValueError as exc:
             return _json({"error": str(exc)}, started, status_code=400)
         except Exception as exc:

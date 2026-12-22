@@ -32,7 +32,6 @@ Set your key with the `RASP_API_KEY` environment variable.
 - `GET /aljazeera` - scrapes Al Jazeera. Supports `link`, `search`, `filter`/topic, `limit`, `offset`.
 - `GET /dw` - scrapes DW (dw.com/en). Supports `link`, `search`, `filter`/topic, `limit`, `offset`.
 - `GET /guardian` - scrapes The Guardian. Supports `link`, `search`, `filter`/topic, `limit`, `offset`.
-- `GET /sky` - scrapes Sky News. Supports `link`, `search`, `filter`/topic, `limit`, `offset`.
 - `GET /telegram` - scrapes Telegram blog. Supports `link`, `search`, `limit`, `offset`.
 - `GET /deepmind` - scrapes DeepMind blog (RSS). Supports `link`, `search`, `limit`, `offset`.
 - `GET /openai` - scrapes OpenAI news (RSS). Supports `link`, `search`, `limit`, `offset`.

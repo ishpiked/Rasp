@@ -2,10 +2,16 @@
 
 A minimal FastAPI project served with Uvicorn and deployable on Vercel.
 
+## Auth
+
+All endpoints except `/` and `/health` require an API key. Pass it as `?key=YOUR_KEY` (or `x-api-key` header).
+Set your key with the `RASP_API_KEY` environment variable.
+
 ## Endpoints
 
-- `GET /` — health/home response: `{"message":"rasp is working"}`
-- `GET /bbc` — scrapes BBC pages and returns JSON.
+- `GET /` - health/home response: `{"message":"rasp is working"}`
+- `GET /health` - health check (JSON).
+- `GET /bbc` - scrapes BBC pages and returns JSON.
   - `link` (optional): BBC URL to scrape (default: `https://www.bbc.com/`)
   - `search` (optional): keyword search (uses BBC search results, includes older posts). `query` is also accepted as an alias.
   - `filter` (optional): section feed/filter (e.g. `sport`, `news`, `business`, `technology`, `world`)

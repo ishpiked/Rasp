@@ -11,7 +11,7 @@ if not sys.dont_write_bytecode:
 
 import asyncio
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
 import bbc
@@ -20,10 +20,13 @@ import weather
 import wiki
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+API_KEY = os.environ.get("RASP_API_KEY", "put-your-api-key-here")
+BLOCKED = {"message": "umm hmm cheeky boy"}
 
 
 @app.get("/{path:path}")
 async def read_root(
+    request: Request,
     path: str = "",
     link: str = "",
     query: str = "",
@@ -31,8 +34,50 @@ async def read_root(
     filter: str = "",
     limit: int = 10,
     offset: int = 0,
+    key: str = "",
 ):
+    # Support params embedded in path when '?' was omitted (e.g. /search=china&limit=1&key=...)
+    if "&" in path:
+        raw = path
+        path, _, extra = raw.partition("&")
+        for chunk in extra.split("&"):
+            if "=" not in chunk:
+                continue
+            k, v = chunk.split("=", 1)
+            k = k.lower()
+            if k == "limit":
+                try:
+                    limit = int(v)
+                except Exception:
+                    pass
+            elif k == "offset":
+                try:
+                    offset = int(v)
+                except Exception:
+                    pass
+            elif k in ("key", "api_key"):
+                key = key or v
+            elif k in ("search", "query", "q") and not search and not query:
+                search = v
+            elif k == "link" and not link:
+                link = v
+            elif k == "filter" and not filter:
+                filter = v
+
     parts = [p for p in path.split("/") if p]
+    head = parts[0].lower() if parts else ""
+
+    if head in ("", "health"):
+        if head == "health":
+            return JSONResponse(content={"message": "ok"})
+        return JSONResponse(content={"message": "rasp is working"})
+
+    if head in ("docs", "redoc", "openapi.json"):
+        return JSONResponse(content=BLOCKED, status_code=403)
+
+    given = key or request.query_params.get("api_key") or request.headers.get("x-api-key") or ""
+    if not API_KEY or given != API_KEY:
+        return JSONResponse(content=BLOCKED, status_code=403)
     if parts and parts[0] == "bbc":
         term = search or query
         topic = filter
@@ -117,10 +162,6 @@ async def read_root(
             content=data,
             headers={"Cache-Control": "public, s-maxage=300, stale-while-revalidate=3600"},
         )
-
-    if path == "":
-
-        return JSONResponse(content={"message": "rasp is working"})
 
     return JSONResponse(content={"error": "Not found"}, status_code=404)
 

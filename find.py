@@ -1,3 +1,4 @@
+from concurrent.futures import ThreadPoolExecutor
 from html.parser import HTMLParser
 from urllib.parse import urlparse
 from urllib.request import Request, urlopen
@@ -165,8 +166,26 @@ def search(query, limit=10, offset=0):
 
     items = []
     if q:
-        b = bbc.scrape("https://www.bbc.com/", q, max(5, limit // 2), offset)
-        w = wiki.scrape("https://en.wikipedia.org/wiki/Main_Page", q, max(5, limit // 2), offset)
+        per = max(5, limit // 2)
+
+        def _bbc():
+            try:
+                return bbc.scrape("https://www.bbc.com/", q, per, offset)
+            except Exception:
+                return {"items": []}
+
+        def _wiki():
+            try:
+                return wiki.scrape("https://en.wikipedia.org/wiki/Main_Page", q, per, offset)
+            except Exception:
+                return {"items": []}
+
+        with ThreadPoolExecutor(max_workers=2) as ex:
+            fb = ex.submit(_bbc)
+            fw = ex.submit(_wiki)
+            b = fb.result()
+            w = fw.result()
+
         bitems = [{"source": "bbc", **it} for it in b.get("items", [])]
         witems = [{"source": "wiki", **it} for it in w.get("items", [])]
         # Mix top/relevant results from both sources.
@@ -178,8 +197,11 @@ def search(query, limit=10, offset=0):
             if witems:
                 items.append(witems.pop(0))
     else:
-        b = bbc.scrape("https://www.bbc.com/", "", limit, offset)
-        items = [{"source": "bbc", **it} for it in b.get("items", [])][:limit]
+        try:
+            b = bbc.scrape("https://www.bbc.com/", "", limit, offset)
+            items = [{"source": "bbc", **it} for it in b.get("items", [])][:limit]
+        except Exception:
+            items = []
 
     return {
         "query": q,

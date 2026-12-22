@@ -226,12 +226,17 @@ def _fetch_page(source, max_bytes=None):
         return resp.read(limit).decode("utf-8", errors="ignore")
 
 
+_JUNK_TITLES = {"set preferred source", "sign in", "register"}
+
+
 def _collect_items(parser, needle):
     seen = set()
     stories = []
     for item in parser.links:
         url = item["url"]
-        title = item["title"]
+        title = " ".join(item["title"].split()).strip()
+        if title.lower() in _JUNK_TITLES:
+            continue
         item_key = (title.lower(), url)
         if item_key in seen:
             continue
@@ -242,7 +247,7 @@ def _collect_items(parser, needle):
         if needle and needle not in title.lower() and needle not in url.lower():
             continue
         seen.add(item_key)
-        stories.append(item)
+        stories.append({"title": title, "url": url})
 
     heading_set = {h.lower() for h in parser.headings}
     ranked = []

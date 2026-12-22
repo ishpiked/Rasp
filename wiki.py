@@ -1,5 +1,6 @@
 import json
 import re
+from concurrent.futures import ThreadPoolExecutor
 from threading import Lock
 from time import time
 from urllib.parse import quote, quote_plus, urlparse
@@ -111,7 +112,19 @@ def _article(url):
         "&explaintext=1&redirects=1&format=json&piprop=original|thumbnail&pithumbsize=1200"
         f"&titles={quote(title)}"
     )
-    data = _fetch_json(api)
+
+    def _main():
+        return _fetch_json(api)
+
+    def _imgs():
+        return _images(title.replace("_", " "))
+
+    with ThreadPoolExecutor(max_workers=2) as ex:
+        f_main = ex.submit(_main)
+        f_imgs = ex.submit(_imgs)
+        data = f_main.result()
+        extra_images = f_imgs.result()
+
     page = next(iter((data.get("query") or {}).get("pages", {}).values()), {})
     extract = (page.get("extract") or "").strip()
     paragraphs = [p.strip() for p in re.split(r"\n+", extract) if p.strip()]
@@ -124,7 +137,7 @@ def _article(url):
     if thumb_src:
         images.append({"src": thumb_src, "caption": ""})
 
-    for img in _images(page.get("title", title.replace("_", " "))):
+    for img in extra_images:
         if img["src"] not in {i["src"] for i in images}:
             images.append(img)
 

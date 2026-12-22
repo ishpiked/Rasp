@@ -10,6 +10,7 @@ if not sys.dont_write_bytecode:
         os.execv(sys.executable, [sys.executable, "-B", *sys.argv])
 
 import asyncio
+import time
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, PlainTextResponse
@@ -36,6 +37,7 @@ async def read_root(
     offset: int = 0,
     key: str = "",
 ):
+    started = time.perf_counter()
     # Support params embedded in path when '?' was omitted (e.g. /search=china&limit=1&key=...)
     if "&" in path:
         raw = path
@@ -69,7 +71,8 @@ async def read_root(
 
     if head in ("", "health"):
         if head == "health":
-            return JSONResponse(content={"message": "ok"})
+            ms = round((time.perf_counter() - started) * 1000, 2)
+            return JSONResponse(content={"message": "ok", "latency_ms": ms})
         return JSONResponse(content={"message": "rasp is working"})
 
     if head in ("docs", "redoc", "openapi.json"):

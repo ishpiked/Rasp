@@ -72,8 +72,11 @@ def _fetch(url, max_bytes=MAX_BYTES):
     with urlopen(req, timeout=TIMEOUT) as resp: return resp.read(max_bytes).decode("utf-8","ignore")
 
 def _rss_items(needle, limit, offset):
-    xml=_fetch(RSS_URL, 1200000)
-    root=ET.fromstring(xml)
+    try:
+        xml=_fetch(RSS_URL, 1200000)
+        root=ET.fromstring(xml)
+    except Exception:
+        return [], 0
     items=[]
     for item in root.findall('.//item'):
         title=(item.findtext('title') or '').strip()

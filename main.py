@@ -11,6 +11,7 @@ if not sys.dont_write_bytecode:
 
 import asyncio
 import time
+from urllib.error import HTTPError, URLError
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, PlainTextResponse
@@ -110,6 +111,10 @@ async def read_root(
             data = await asyncio.to_thread(bbc.scrape, src, term, limit, offset, topic)
         except ValueError as exc:
             return _json({"error": str(exc)}, started, status_code=400)
+        except HTTPError as exc:
+            return _json({"error": f"upstream unavailable ({exc.code})", "status": exc.code}, started, status_code=200)
+        except URLError as exc:
+            return _json({"error": f"upstream unavailable ({getattr(exc, 'reason', exc)})"}, started, status_code=200)
         except Exception as exc:
             return _json({"error": str(exc)}, started, status_code=502)
         return _json(data, started, headers={"Cache-Control": "public, s-maxage=300, stale-while-revalidate=3600"})
@@ -123,6 +128,10 @@ async def read_root(
             data = await asyncio.to_thread(wiki.scrape, src, term, limit, offset)
         except ValueError as exc:
             return _json({"error": str(exc)}, started, status_code=400)
+        except HTTPError as exc:
+            return _json({"error": f"upstream unavailable ({exc.code})", "status": exc.code}, started, status_code=200)
+        except URLError as exc:
+            return _json({"error": f"upstream unavailable ({getattr(exc, 'reason', exc)})"}, started, status_code=200)
         except Exception as exc:
             return _json({"error": str(exc)}, started, status_code=502)
         return _json(data, started, headers={"Cache-Control": "public, s-maxage=300, stale-while-revalidate=3600"})
@@ -143,6 +152,10 @@ async def read_root(
             data = await asyncio.to_thread(espn.scrape, src, term, limit, offset, topic)
         except ValueError as exc:
             return _json({"error": str(exc)}, started, status_code=400)
+        except HTTPError as exc:
+            return _json({"error": f"upstream unavailable ({exc.code})", "status": exc.code}, started, status_code=200)
+        except URLError as exc:
+            return _json({"error": f"upstream unavailable ({getattr(exc, 'reason', exc)})"}, started, status_code=200)
         except Exception as exc:
             return _json({"error": str(exc)}, started, status_code=502)
         return _json(data, started, headers={"Cache-Control": "public, s-maxage=300, stale-while-revalidate=3600"})
@@ -159,6 +172,10 @@ async def read_root(
             data = await asyncio.to_thread(aljazeera.scrape, src, term, limit, offset, topic)
         except ValueError as exc:
             return _json({"error": str(exc)}, started, status_code=400)
+        except HTTPError as exc:
+            return _json({"error": f"upstream unavailable ({exc.code})", "status": exc.code}, started, status_code=200)
+        except URLError as exc:
+            return _json({"error": f"upstream unavailable ({getattr(exc, 'reason', exc)})"}, started, status_code=200)
         except Exception as exc:
             return _json({"error": str(exc)}, started, status_code=502)
         return _json(data, started, headers={"Cache-Control": "public, s-maxage=300, stale-while-revalidate=3600"})
@@ -175,6 +192,10 @@ async def read_root(
             data = await asyncio.to_thread(dw.scrape, src, term, limit, offset, topic)
         except ValueError as exc:
             return _json({"error": str(exc)}, started, status_code=400)
+        except HTTPError as exc:
+            return _json({"error": f"upstream unavailable ({exc.code})", "status": exc.code}, started, status_code=200)
+        except URLError as exc:
+            return _json({"error": f"upstream unavailable ({getattr(exc, 'reason', exc)})"}, started, status_code=200)
         except Exception as exc:
             return _json({"error": str(exc)}, started, status_code=502)
         return _json(data, started, headers={"Cache-Control": "public, s-maxage=300, stale-while-revalidate=3600"})
@@ -191,6 +212,10 @@ async def read_root(
             data = await asyncio.to_thread(guardian.scrape, src, term, limit, offset, topic)
         except ValueError as exc:
             return _json({"error": str(exc)}, started, status_code=400)
+        except HTTPError as exc:
+            return _json({"error": f"upstream unavailable ({exc.code})", "status": exc.code}, started, status_code=200)
+        except URLError as exc:
+            return _json({"error": f"upstream unavailable ({getattr(exc, 'reason', exc)})"}, started, status_code=200)
         except Exception as exc:
             return _json({"error": str(exc)}, started, status_code=502)
         return _json(data, started, headers={"Cache-Control": "public, s-maxage=300, stale-while-revalidate=3600"})
@@ -202,6 +227,10 @@ async def read_root(
             data = await asyncio.to_thread(telegram.scrape, src, term, limit, offset)
         except ValueError as exc:
             return _json({"error": str(exc)}, started, status_code=400)
+        except HTTPError as exc:
+            return _json({"error": f"upstream unavailable ({exc.code})", "status": exc.code}, started, status_code=200)
+        except URLError as exc:
+            return _json({"error": f"upstream unavailable ({getattr(exc, 'reason', exc)})"}, started, status_code=200)
         except Exception as exc:
             return _json({"error": str(exc)}, started, status_code=502)
         return _json(data, started, headers={"Cache-Control": "public, s-maxage=300, stale-while-revalidate=3600"})
@@ -213,6 +242,10 @@ async def read_root(
             data = await asyncio.to_thread(deepmind.scrape, src, term, limit, offset)
         except ValueError as exc:
             return _json({"error": str(exc)}, started, status_code=400)
+        except HTTPError as exc:
+            return _json({"error": f"upstream unavailable ({exc.code})", "status": exc.code}, started, status_code=200)
+        except URLError as exc:
+            return _json({"error": f"upstream unavailable ({getattr(exc, 'reason', exc)})"}, started, status_code=200)
         except Exception as exc:
             return _json({"error": str(exc)}, started, status_code=502)
         return _json(data, started, headers={"Cache-Control": "public, s-maxage=300, stale-while-revalidate=3600"})
@@ -224,6 +257,10 @@ async def read_root(
             data = await asyncio.to_thread(openai_news.scrape, src, term, limit, offset)
         except ValueError as exc:
             return _json({"error": str(exc)}, started, status_code=400)
+        except HTTPError as exc:
+            return _json({"error": f"upstream unavailable ({exc.code})", "status": exc.code}, started, status_code=200)
+        except URLError as exc:
+            return _json({"error": f"upstream unavailable ({getattr(exc, 'reason', exc)})"}, started, status_code=200)
         except Exception as exc:
             return _json({"error": str(exc)}, started, status_code=502)
         return _json(data, started, headers={"Cache-Control": "public, s-maxage=300, stale-while-revalidate=3600"})
@@ -235,6 +272,10 @@ async def read_root(
             data = await asyncio.to_thread(techcrunch.scrape, src, term, limit, offset)
         except ValueError as exc:
             return _json({"error": str(exc)}, started, status_code=400)
+        except HTTPError as exc:
+            return _json({"error": f"upstream unavailable ({exc.code})", "status": exc.code}, started, status_code=200)
+        except URLError as exc:
+            return _json({"error": f"upstream unavailable ({getattr(exc, 'reason', exc)})"}, started, status_code=200)
         except Exception as exc:
             return _json({"error": str(exc)}, started, status_code=502)
         return _json(data, started, headers={"Cache-Control": "public, s-maxage=300, stale-while-revalidate=3600"})
@@ -247,6 +288,10 @@ async def read_root(
             data = await asyncio.to_thread(weather.scrape, link, term, limit, offset)
         except ValueError as exc:
             return _json({"error": str(exc)}, started, status_code=400)
+        except HTTPError as exc:
+            return _json({"error": f"upstream unavailable ({exc.code})", "status": exc.code}, started, status_code=200)
+        except URLError as exc:
+            return _json({"error": f"upstream unavailable ({getattr(exc, 'reason', exc)})"}, started, status_code=200)
         except Exception as exc:
             return _json({"error": str(exc)}, started, status_code=502)
         return _json(data, started, headers={"Cache-Control": "public, s-maxage=300, stale-while-revalidate=3600"})
@@ -257,6 +302,10 @@ async def read_root(
             data = await asyncio.to_thread(find.search, term, limit, offset)
         except ValueError as exc:
             return _json({"error": str(exc)}, started, status_code=400)
+        except HTTPError as exc:
+            return _json({"error": f"upstream unavailable ({exc.code})", "status": exc.code}, started, status_code=200)
+        except URLError as exc:
+            return _json({"error": f"upstream unavailable ({getattr(exc, 'reason', exc)})"}, started, status_code=200)
         except Exception as exc:
             return _json({"error": str(exc)}, started, status_code=502)
         return _json(data, started, headers={"Cache-Control": "public, s-maxage=300, stale-while-revalidate=3600"})
@@ -275,6 +324,10 @@ async def read_root(
             data = await asyncio.to_thread(find.link, url)
         except ValueError as exc:
             return _json({"error": str(exc)}, started, status_code=400)
+        except HTTPError as exc:
+            return _json({"error": f"upstream unavailable ({exc.code})", "status": exc.code}, started, status_code=200)
+        except URLError as exc:
+            return _json({"error": f"upstream unavailable ({getattr(exc, 'reason', exc)})"}, started, status_code=200)
         except Exception as exc:
             return _json({"error": str(exc)}, started, status_code=502)
         return _json(data, started, headers={"Cache-Control": "public, s-maxage=300, stale-while-revalidate=3600"})

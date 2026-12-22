@@ -260,6 +260,46 @@ def _score_item(item, query, now):
     return score
 
 
+def _espn_search(q, per, offset):
+    items = []
+    # normal listing/search
+    try:
+        items.extend((espn.scrape("https://www.espn.in/", q, per, offset) or {}).get("items", []))
+    except Exception:
+        pass
+    if q:
+        ql = q.lower()
+        sport_urls = ["https://www.espn.in/football/scoreboard", "https://www.espn.in/nba/scoreboard", "https://www.espn.in/cricket/scores"]
+        if any(w in ql for w in ("nba","basketball","lakers","celtics","warriors")):
+            sport_urls = ["https://www.espn.in/nba/scoreboard"] + sport_urls
+        if any(w in ql for w in ("cricket","ipl","t20","odi","test")):
+            sport_urls = ["https://www.espn.in/cricket/scores"] + sport_urls
+        for url in sport_urls[:2]:
+            try:
+                data = espn.scrape(url, "", 20, 0) or {}
+                for ev in (data.get("events") or []):
+                    name = str(ev.get("name") or "")
+                    teams = " ".join(str(t.get("name") or t.get("abbrev") or "") for t in (ev.get("teams") or []))
+                    hay = (name + " " + teams).lower()
+                    tokens = [t for t in re.split(r"\s+", ql) if t and t not in ("latest","match","game","today","vs","v")]
+                    if tokens and not any(t in hay for t in tokens):
+                        continue
+                    title = name or teams
+                    status = ev.get("status") or ""
+                    if status: title = f"{title} ({status})"
+                    link = ev.get("link") or url
+                    items.append({"title": title, "url": link, "date": ev.get("date") or ""})
+            except Exception:
+                pass
+    # dedupe by url
+    seen=set(); out=[]
+    for it in items:
+        u=it.get('url')
+        if not u or u in seen: continue
+        seen.add(u); out.append(it)
+    return {"items": out}
+
+
 # Unified search sources. Add new providers here (one line) to include them automatically.
 SEARCH_SOURCES = [
     ("bbc", lambda q, per, offset: bbc.scrape("https://www.bbc.com/", q, per, offset)),
@@ -271,7 +311,7 @@ SEARCH_SOURCES = [
     ("openai", lambda q, per, offset: openai_news.scrape("https://openai.com/news/", q, per, offset)),
     ("deepmind", lambda q, per, offset: deepmind.scrape("https://deepmind.google/blog/", q, per, offset)),
     ("telegram", lambda q, per, offset: telegram.scrape("https://telegram.org/blog", q, per, offset)),
-    ("espn", lambda q, per, offset: espn.scrape("https://www.espn.in/", q, per, offset)),
+    ("espn", lambda q, per, offset: _espn_search(q, per, offset)),
 ]
 
 

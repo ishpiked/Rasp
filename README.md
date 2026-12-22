@@ -28,6 +28,11 @@ Set your key with the `RASP_API_KEY` environment variable.
   - Stories: `/espn?limit=5&key=YOUR_KEY` or `/espn/football?limit=5&key=YOUR_KEY`
   - Scoreboards: `/espn/football/scoreboard?key=YOUR_KEY`, `/espn/nba/scoreboard?key=YOUR_KEY`, `/espn/cricket/scores?key=YOUR_KEY`
   - Match details (score/teams/summary/scorecard/commentary/stats when available): `/espn?link=<match-url>&key=YOUR_KEY` or `/link=<espn-match-url>&key=YOUR_KEY`
+
+- `GET /aljazeera` - scrapes Al Jazeera. Supports `link`, `search`, `filter`/topic, `limit`, `offset`.
+- `GET /dw` - scrapes DW (dw.com/en). Supports `link`, `search`, `filter`/topic, `limit`, `offset`.
+- `GET /guardian` - scrapes The Guardian. Supports `link`, `search`, `filter`/topic, `limit`, `offset`.
+- `GET /sky` - scrapes Sky News. Supports `link`, `search`, `filter`/topic, `limit`, `offset`.
 - `GET /weather?search=<location>` - weather forecast via Open-Meteo (global). Also accepts `/weather/<location>`.
 
 Examples:

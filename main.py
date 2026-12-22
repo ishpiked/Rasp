@@ -15,9 +15,13 @@ import time
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, PlainTextResponse
 
+import aljazeera
 import bbc
+import dw
 import espn
 import find
+import guardian
+import sky
 import weather
 import wiki
 
@@ -134,6 +138,70 @@ async def read_root(
             topic = topic or parts[1]
         try:
             data = await asyncio.to_thread(espn.scrape, src, term, limit, offset, topic)
+        except ValueError as exc:
+            return _json({"error": str(exc)}, started, status_code=400)
+        except Exception as exc:
+            return _json({"error": str(exc)}, started, status_code=502)
+        return _json(data, started, headers={"Cache-Control": "public, s-maxage=300, stale-while-revalidate=3600"})
+
+    if parts and parts[0] == "aljazeera":
+        term = search or query
+        topic = filter
+        if len(parts) >= 3 and parts[1] == "search":
+            topic = topic or parts[2]
+        elif len(parts) == 2 and parts[1] != "":
+            topic = topic or parts[1]
+        src = link or "https://www.aljazeera.com/"
+        try:
+            data = await asyncio.to_thread(aljazeera.scrape, src, term, limit, offset, topic)
+        except ValueError as exc:
+            return _json({"error": str(exc)}, started, status_code=400)
+        except Exception as exc:
+            return _json({"error": str(exc)}, started, status_code=502)
+        return _json(data, started, headers={"Cache-Control": "public, s-maxage=300, stale-while-revalidate=3600"})
+
+    if parts and parts[0] == "dw":
+        term = search or query
+        topic = filter
+        if len(parts) >= 3 and parts[1] == "search":
+            topic = topic or parts[2]
+        elif len(parts) == 2 and parts[1] != "":
+            topic = topic or parts[1]
+        src = link or "https://www.dw.com/en/"
+        try:
+            data = await asyncio.to_thread(dw.scrape, src, term, limit, offset, topic)
+        except ValueError as exc:
+            return _json({"error": str(exc)}, started, status_code=400)
+        except Exception as exc:
+            return _json({"error": str(exc)}, started, status_code=502)
+        return _json(data, started, headers={"Cache-Control": "public, s-maxage=300, stale-while-revalidate=3600"})
+
+    if parts and parts[0] == "guardian":
+        term = search or query
+        topic = filter
+        if len(parts) >= 3 and parts[1] == "search":
+            topic = topic or parts[2]
+        elif len(parts) == 2 and parts[1] != "":
+            topic = topic or parts[1]
+        src = link or "https://www.theguardian.com/"
+        try:
+            data = await asyncio.to_thread(guardian.scrape, src, term, limit, offset, topic)
+        except ValueError as exc:
+            return _json({"error": str(exc)}, started, status_code=400)
+        except Exception as exc:
+            return _json({"error": str(exc)}, started, status_code=502)
+        return _json(data, started, headers={"Cache-Control": "public, s-maxage=300, stale-while-revalidate=3600"})
+
+    if parts and parts[0] == "sky":
+        term = search or query
+        topic = filter
+        if len(parts) >= 3 and parts[1] == "search":
+            topic = topic or parts[2]
+        elif len(parts) == 2 and parts[1] != "":
+            topic = topic or parts[1]
+        src = link or "https://news.sky.com/"
+        try:
+            data = await asyncio.to_thread(sky.scrape, src, term, limit, offset, topic)
         except ValueError as exc:
             return _json({"error": str(exc)}, started, status_code=400)
         except Exception as exc:

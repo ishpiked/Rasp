@@ -3,8 +3,12 @@ from html.parser import HTMLParser
 from urllib.parse import urlparse
 from urllib.request import Request, urlopen
 
+import aljazeera
 import bbc
+import dw
 import espn
+import guardian
+import sky
 import wiki
 
 
@@ -21,6 +25,26 @@ def _is_wiki(url):
 def _is_espn(url):
     host = (urlparse(url).hostname or "").lower()
     return host == "espn.in" or host.endswith(".espn.in") or host == "espn.com" or host.endswith(".espn.com")
+
+
+def _is_aljazeera(url):
+    host = (urlparse(url).hostname or "").lower()
+    return host == "aljazeera.com" or host.endswith(".aljazeera.com")
+
+
+def _is_dw(url):
+    host = (urlparse(url).hostname or "").lower()
+    return host == "dw.com" or host.endswith(".dw.com")
+
+
+def _is_guardian(url):
+    host = (urlparse(url).hostname or "").lower()
+    return host == "theguardian.com" or host.endswith(".theguardian.com")
+
+
+def _is_sky(url):
+    host = (urlparse(url).hostname or "").lower()
+    return host == "news.sky.com" or host.endswith(".sky.com")
 
 
 class _Page(HTMLParser):
@@ -233,5 +257,21 @@ def link(url):
     if _is_espn(target):
         data = espn.scrape(target, "", 10, 0)
         data["source_type"] = "espn"
+        return data
+    if _is_aljazeera(target):
+        data = aljazeera.scrape(target, "", 10, 0)
+        data["source_type"] = "aljazeera"
+        return data
+    if _is_dw(target):
+        data = dw.scrape(target, "", 10, 0)
+        data["source_type"] = "dw"
+        return data
+    if _is_guardian(target):
+        data = guardian.scrape(target, "", 10, 0)
+        data["source_type"] = "guardian"
+        return data
+    if _is_sky(target):
+        data = sky.scrape(target, "", 10, 0)
+        data["source_type"] = "sky"
         return data
     return _page(target)

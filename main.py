@@ -23,6 +23,7 @@ import wiki
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 API_KEY = os.environ.get("RASP_API_KEY", "put-your-api-key-here")
 BLOCKED_TEXT = "umm hmm cheeky boy"
+STARTED_AT = time.time()
 
 
 @app.get("/{path:path}")
@@ -72,7 +73,8 @@ async def read_root(
     if head in ("", "health"):
         if head == "health":
             ms = round((time.perf_counter() - started) * 1000, 2)
-            return JSONResponse(content={"message": "ok", "latency_ms": ms})
+            uptime_s = round(time.time() - STARTED_AT, 2)
+            return JSONResponse(content={"message": "ok", "latency_ms": ms, "uptime_s": uptime_s})
         return JSONResponse(content={"message": "rasp is working"})
 
     if head in ("docs", "redoc", "openapi.json"):

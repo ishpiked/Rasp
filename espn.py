@@ -720,7 +720,17 @@ def _scoreboard(source, html):
     if links:
         out["matches"] = links
     if not events and not links:
-        out["note"] = "No structured scoreboard data found"
+        # try alternate shapes (tennis/golf/etc.)
+        for k in ("competitions", "tournaments", "events", "groups", "calendar"):
+            v = sb.get(k)
+            if v:
+                out[k] = _compact(v, 0, 25)
+        if len(out) <= 3:
+            out["note"] = "No structured scoreboard data found"
+            # last resort generic
+            generic = _compact(sb, 0, 15)
+            if generic:
+                out["data"] = generic
     return out
 
 

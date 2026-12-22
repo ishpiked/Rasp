@@ -99,6 +99,10 @@ async def read_root(
 
     if path == "link" or path.startswith("link="):
         url = path.split("=", 1)[1] if path.startswith("link=") else (link or search or query)
+        if url.startswith("https:/") and not url.startswith("https://"):
+            url = "https://" + url[len("https:/"):]
+        if url.startswith("http:/") and not url.startswith("http://"):
+            url = "http://" + url[len("http:/"):]
         try:
             data = await asyncio.to_thread(find.link, url)
         except ValueError as exc:

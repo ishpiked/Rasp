@@ -164,21 +164,37 @@ def _fetch(url, max_bytes=MAX_BYTES):
 
 
 def _rss_items(needle, limit, offset):
-    try:
-        xml = _fetch(RSS_URL, 1500000)
-        root = ET.fromstring(xml)
-    except Exception:
-        return [], 0
+    # IGN has no server-side search; when a query is given we scan several recent RSS pages.
+    pages = 5 if needle else 1
     items = []
-    for item in root.findall('.//item'):
-        title = (item.findtext('title') or '').strip()
-        link = (item.findtext('link') or '').strip()
-        desc = re.sub('<[^>]+>', ' ', (item.findtext('description') or ''))
-        desc = ' '.join(desc.split()).strip()
-        date = (item.findtext('pubDate') or '').strip()
-        if needle and needle not in title.lower() and needle not in desc.lower() and needle not in link.lower():
-            continue
-        items.append({"title": title, "url": link, "date": date, "description": desc[:300]})
+    seen = set()
+    for i in range(pages):
+        url = RSS_URL if i == 0 else f"{RSS_URL}?start={i*20}&count=20"
+        try:
+            xml = _fetch(url, 1500000)
+            root = ET.fromstring(xml)
+        except Exception:
+            if i == 0:
+                return [], 0
+            break
+        batch = root.findall('.//item')
+        if not batch:
+            break
+        for item in batch:
+            title = (item.findtext('title') or '').strip()
+            link = (item.findtext('link') or '').strip()
+            if not link or link in seen:
+                continue
+            seen.add(link)
+            desc = re.sub('<[^>]+>', ' ', (item.findtext('description') or ''))
+            desc = ' '.join(desc.split()).strip()
+            date = (item.findtext('pubDate') or '').strip()
+            if needle and needle not in title.lower() and needle not in desc.lower() and needle not in link.lower():
+                continue
+            items.append({"title": title, "url": link, "date": date, "description": desc[:300]})
+        # if no query, one page is enough
+        if not needle:
+            break
     return items[offset:offset + limit], len(items)
 
 

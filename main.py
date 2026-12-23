@@ -34,6 +34,7 @@ import guardian
 import ign
 import nme
 import openai as openai_news
+import reddit
 import screenrant
 import techcrunch
 import telegram
@@ -41,7 +42,7 @@ import weather
 import wiki
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
-_ROUTES = {"ann", "animecorner", "comicbook", "collider", "screenrant", 
+_ROUTES = {"ann", "animecorner", "comicbook", "collider", "screenrant", "reddit", 
     "bbc", "wiki", "espn", "aljazeera", "dw", "guardian", "cbr", "gamerant",
     "ign", "nme", "telegram", "deepmind", "openai", "techcrunch", "weather",
     "health", "docs", "redoc", "openapi.json",
@@ -489,6 +490,26 @@ async def read_root(
         src = link or "https://screenrant.com/"
         try:
             data = await asyncio.to_thread(screenrant.scrape, src, term, limit, offset, topic)
+        except ValueError as exc:
+            return _json({"error": str(exc)}, started, status_code=400)
+        except HTTPError as exc:
+            return _json({"error": f"upstream unavailable ({exc.code})", "status": exc.code}, started, status_code=200)
+        except URLError as exc:
+            return _json({"error": f"upstream unavailable ({getattr(exc, 'reason', exc)})"}, started, status_code=200)
+        except Exception as exc:
+            return _json({"error": str(exc)}, started, status_code=502)
+        return _json(data, started, headers={"Cache-Control": "public, s-maxage=300, stale-while-revalidate=3600"})
+
+    if parts and parts[0] == "reddit":
+        term = search or query
+        topic = filter
+        if len(parts) >= 3 and parts[1] == "search":
+            topic = topic or parts[2]
+        elif len(parts) == 2 and parts[1] != "":
+            topic = topic or parts[1]
+        src = link or "https://www.reddit.com/"
+        try:
+            data = await asyncio.to_thread(reddit.scrape, src, term, limit, offset, topic)
         except ValueError as exc:
             return _json({"error": str(exc)}, started, status_code=400)
         except HTTPError as exc:

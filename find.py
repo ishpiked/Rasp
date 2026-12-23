@@ -1,5 +1,5 @@
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from html.parser import HTMLParser
 import ipaddress
@@ -266,16 +266,31 @@ def _page(url):
     }
 
 
-def _parse_dt(value):
+_MONTHS = {"jan": 1, "feb": 2, "mar": 3, "apr": 4, "may": 5, "jun": 6,
+           "jul": 7, "aug": 8, "sep": 9, "sept": 9, "oct": 10, "nov": 11, "dec": 12}
+_REL_SECONDS = {"second": 1, "minute": 60, "hour": 3600, "day": 86400,
+                "week": 604800, "month": 2592000, "year": 31536000}
+_STOP = {"vs", "v", "in", "the", "of", "a", "an",
+         "for", "to", "and", "on", "at", "with", "from"}
+
+
+def _parse_dt(value, now=None):
     if not value or not isinstance(value, str):
         return None
     s = value.strip()
     if not s:
         return None
+    low = s.lower()
+    if now is not None:
+        m = re.search(r"(\d+)\s*(second|minute|hour|day|week|month|year)s?\s*ago", low)
+        if m:
+            return now - timedelta(seconds=int(m.group(1)) * _REL_SECONDS[m.group(2)])
+        if low in ("just now", "now", "today"):
+            return now
+        if low == "yesterday":
+            return now - timedelta(days=1)
     try:
-        # ISO
-        iso = s.replace("Z", "+00:00")
-        dt = datetime.fromisoformat(iso)
+        dt = datetime.fromisoformat(s.replace("Z", "+00:00"))
         if dt.tzinfo is None:
             dt = dt.replace(tzinfo=timezone.utc)
         return dt.astimezone(timezone.utc)
@@ -287,38 +302,101 @@ def _parse_dt(value):
             dt = dt.replace(tzinfo=timezone.utc)
         return dt.astimezone(timezone.utc)
     except Exception:
+        pass
+    for fmt in ("%Y-%m-%d %H:%M:%S", "%Y/%m/%d", "%d %B %Y", "%d %b %Y", "%B %d, %Y", "%b %d, %Y", "%d %B %Y %H:%M"):
+        try:
+            return datetime.strptime(s, fmt).replace(tzinfo=timezone.utc)
+        except Exception:
+            continue
+    return None
+
+
+def _url_dt(url):
+    # Dates embedded in article URLs, e.g. /2026/12/22/..., /2026/dec/22/...
+    if not url:
+        return None
+    try:
+        m = re.search(r"/(20\d{2})/(\d{1,2})/(\d{1,2})(?:/|$)", url)
+        if m:
+            y, mo, d = (int(x) for x in m.groups())
+        else:
+            m = re.search(r"/(20\d{2})/([a-z]{3,9})/(\d{1,2})(?:/|$)", url.lower())
+            if not m or m.group(2)[:3] not in _MONTHS:
+                m = re.search(r"(20\d{2})-(\d{1,2})-(\d{1,2})", url)
+                if not m:
+                    return None
+                y, mo, d = (int(x) for x in m.groups())
+            else:
+                y, d = int(m.group(1)), int(m.group(3))
+                mo = _MONTHS[m.group(2)[:3]]
+        if not (1 <= mo <= 12 and 1 <= d <= 31):
+            return None
+        return datetime(y, mo, d, tzinfo=timezone.utc)
+    except Exception:
         return None
 
 
-def _score_item(item, query, now):
-    title = str(item.get("title") or "")
-    desc = str(item.get("description") or item.get("snippet") or "")
-    url = str(item.get("url") or "")
-    hay = f"{title} {desc} {url}".lower()
-    score = 0.0
+def _item_dt(item, now):
+    for field in ("date", "timestamp", "published", "datetime", "pubDate", "time"):
+        dt = _parse_dt(item.get(field), now)
+        if dt:
+            return dt
+    return _url_dt(item.get("url") or "")
 
-    q = (query or "").strip().lower()
-    if q:
-        tokens = [t for t in re.split(r"\s+", q) if t]
-        if tokens:
-            hits = sum(1 for t in tokens if t in hay)
-            score += hits * 3.0
-            if q in hay:
-                score += 6.0
-            if q in title.lower():
-                score += 4.0
-    else:
-        # no query: prefer latest feeds
-        score += 1.0
 
-    dt = _parse_dt(item.get("date") or item.get("timestamp") or item.get("published"))
+def _tokens(q):
+    toks = [t for t in re.findall(r"[a-z0-9]+", (q or "").lower()) if len(t) > 2 and t not in _STOP]
+    return toks or [t for t in re.findall(r"[a-z0-9]+", (q or "").lower()) if t]
+
+
+def _norm(s):
+    return " ".join(re.findall(r"[a-z0-9]+", (s or "").lower()))
+
+
+def _has(padded, token):
+    return f" {token} " in padded or f" {token}s " in padded
+
+
+def _score_item(item, query, now, position):
+    title_n = _norm(item.get("title"))
+    desc_n = _norm(item.get("description") or item.get("snippet"))
+    url_n = _norm(item.get("url"))
+    title_p, desc_p, url_p = f" {title_n} ", f" {desc_n} ", f" {url_n} "
+    dt = _item_dt(item, now)
     if dt:
         age_days = max(0.0, (now - dt).total_seconds() / 86400.0)
-        # newer = higher score; decay over time
-        recency = max(0.0, 30.0 - age_days) / 30.0  # 0..1 over ~30 days
-        score += recency * 8.0
-        item["_ts"] = dt.isoformat()
-    return score
+        recency = 1.0 / (1.0 + age_days / 5.0)
+        if item.get("source") == "wiki":
+            # Wikipedia timestamps are last-edited times, not publication
+            # dates; cap their freshness so evergreen pages edited recently
+            # do not outrank genuinely newer reporting.
+            recency = min(recency, 0.4)
+    else:
+        # No usable date: within-source position is the freshness proxy
+        # (homepage/feed order is newest-first at each source).
+        recency = 0.8 * (0.85 ** position)
+    tokens = _tokens(query)
+    if query and tokens:
+        phrase = " ".join(tokens)
+        hits = 0
+        relevance = 0.0
+        for t in tokens:
+            if _has(title_p, t):
+                relevance += 4.0; hits += 1
+            elif _has(desc_p, t):
+                relevance += 2.0; hits += 1
+            elif _has(url_p, t):
+                relevance += 1.0; hits += 1
+        relevance *= (0.5 + hits / len(tokens))
+        if phrase and f" {phrase} " in title_p:
+            relevance += 6.0
+        elif phrase and (f" {phrase} " in desc_p or f" {phrase} " in url_p):
+            relevance += 3.0
+        score = relevance * (0.55 + 0.45 * recency) + recency * 1.0
+    else:
+        # Home feed: freshness first.
+        score = recency * 10.0 + (0.85 ** position)
+    return score, dt
 
 
 SEARCH_BUDGET_S = 2.5
@@ -450,60 +528,59 @@ def search(query, limit=10, offset=0):
     finally:
         ex.shutdown(wait=False, cancel_futures=True)
 
+
     now = datetime.now(timezone.utc)
-    # Round-robin across every source that returned items (no source excluded).
     order = [name for name, _ in SEARCH_SOURCES]
-    buckets = []
+    tokens = _tokens(q)
+    pool = []
     for name in order:
         rows = [{"source": name, **it} for it in results.get(name, []) if isinstance(it, dict)]
-        # score and sort within source (most relevant/latest first)
         scored = []
-        for it in rows:
-            s = _score_item(it, q, now)
+        for idx, it in enumerate(rows):
+            s, dt = _score_item(it, q, now, idx)
             it["_score"] = s
+            if dt and not it.get("date"):
+                it["date"] = dt.isoformat()
             scored.append(it)
-        if q:
-            stop = {"latest","match","game","today","vs","v","in","the","of","a","an","for","to","and","on","at","with","from","news","live","update","updates"}
-            tokens = [t for t in re.split(r"\s+", q.lower()) if len(t) > 2 and t not in stop] or [t for t in re.split(r"\s+", q.lower()) if t]
-            # keep items that match query; prefer stronger matches
+        if q and tokens:
             def _matches(it):
-                hay = (str(it.get("title") or "") + " " + str(it.get("description") or "") + " " + str(it.get("url") or "")).lower()
-                m = sum(1 for t in tokens if t in hay)
-                strong = any(len(t) >= 5 and t in hay for t in tokens)
+                hay = _norm(str(it.get("title") or "") + " " + str(it.get("description") or it.get("snippet") or "") + " " + str(it.get("url") or ""))
+                hay_p = f" {hay} "
+                m = sum(1 for t in tokens if _has(hay_p, t))
+                strong = any(len(t) >= 5 and _has(hay_p, t) for t in tokens)
                 if m == 0:
                     return False
                 if len(tokens) >= 2 and m < 2 and not strong:
                     return False
                 return True
+
             matched = [it for it in scored if _matches(it)]
             scored = matched if matched else scored
-        scored.sort(key=lambda x: (x.get("_score", 0), x.get("_ts", "")), reverse=True)
-        # clean internal fields
-        clean_rows = []
-        for it in scored:
-            it.pop("_score", None)
-            it.pop("_ts", None)
-            clean_rows.append(it)
-        if clean_rows:
-            buckets.append(clean_rows)
+        pool.extend(scored)
 
+    # Global ranking by relevance x recency, with per-source diversity
+    # decay so one source cannot fill the feed with older/weaker items.
     items = []
-    while len(items) < limit and buckets:
-        next_buckets = []
-        for bucket in buckets:
-            if len(items) >= limit:
-                break
-            items.append(bucket.pop(0))
-            if bucket:
-                next_buckets.append(bucket)
-        buckets = next_buckets
+    counts = {}
+    while pool and len(items) < limit:
+        best = None
+        best_key = -1.0
+        for it in pool:
+            key = it["_score"] * (0.72 ** counts.get(it["source"], 0))
+            if key > best_key:
+                best_key = key
+                best = it
+        pool.remove(best)
+        counts[best["source"]] = counts.get(best["source"], 0) + 1
+        best.pop("_score", None)
+        items.append(best)
 
     return {
         "query": q,
         "limit": limit,
         "offset": offset,
         "count": len(items),
-        "sources": [name for name in order if results.get(name)],
+        "sources": [name for name in order if any(it.get("source") == name for it in items)],
         "items": items,
     }
 

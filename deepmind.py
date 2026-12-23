@@ -63,7 +63,7 @@ class _P(HTMLParser):
 def _clean(url):
     url=(url or "").strip() or DEFAULT_URL
     p=urlparse(url); host=(p.hostname or "").lower()
-    if p.scheme not in ("http","https") or "deepmind.google" not in host:
+    if p.scheme not in ("http","https") or not (host=="deepmind.google" or host.endswith(".deepmind.google")):
         raise ValueError("link must be a deepmind.google URL")
     return url
 

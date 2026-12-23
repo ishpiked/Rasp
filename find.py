@@ -2,9 +2,11 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from html.parser import HTMLParser
+import ipaddress
 import re
+import socket
 from urllib.parse import urlparse
-from urllib.request import Request, urlopen
+from urllib.request import HTTPRedirectHandler, Request, build_opener, urlopen
 
 import aljazeera
 import bbc
@@ -29,7 +31,7 @@ def _is_bbc(url):
 
 def _is_wiki(url):
     host = (urlparse(url).hostname or "").lower()
-    return host.endswith("wikipedia.org")
+    return host == "wikipedia.org" or host.endswith(".wikipedia.org")
 
 
 def _is_espn(url):
@@ -60,7 +62,7 @@ def _is_telegram(url):
 
 def _is_deepmind(url):
     host = (urlparse(url).hostname or "").lower()
-    return "deepmind.google" in host
+    return host == "deepmind.google" or host.endswith(".deepmind.google")
 
 
 def _is_openai(url):
@@ -194,12 +196,47 @@ class _Page(HTMLParser):
             self._in_figure = False
 
 
-def _page(url):
+def _assert_public(url):
+    # SSRF guard for the generic fetcher: only http(s) URLs whose host
+    # resolves exclusively to public addresses may be fetched.
     parsed = urlparse(url)
     if parsed.scheme not in ("http", "https"):
         raise ValueError("unsupported link")
+    host = (parsed.hostname or "").lower()
+    if not host or host == "localhost" or host.endswith(".local") or host.endswith(".internal"):
+        raise ValueError("link host is not allowed")
+    try:
+        addresses = socket.gethostbyname_ex(host)[2]
+    except Exception:
+        raise ValueError("link host could not be resolved")
+    if not addresses:
+        raise ValueError("link host could not be resolved")
+    for ip in addresses:
+        try:
+            addr = ipaddress.ip_address(ip)
+        except Exception:
+            continue
+        if (
+            addr.is_private
+            or addr.is_loopback
+            or addr.is_link_local
+            or addr.is_multicast
+            or addr.is_reserved
+            or addr.is_unspecified
+        ):
+            raise ValueError("link host is not allowed")
+
+
+class _GuardedRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        _assert_public(newurl)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def _page(url):
+    _assert_public(url)
     req = Request(url, headers={"User-Agent": "Mozilla/5.0 (compatible; rasp/1.0)", "Accept": "text/html,*/*"})
-    with urlopen(req, timeout=6) as resp:
+    with build_opener(_GuardedRedirect()).open(req, timeout=6) as resp:
         html_text = resp.read(250000).decode("utf-8", errors="ignore")
     p = _Page()
     p.feed(html_text)
@@ -476,59 +513,59 @@ def link(url):
     if not target:
         raise ValueError("link is required")
     if _is_bbc(target):
-        data = bbc.scrape(target, "", 10, 0)
+        data = dict(bbc.scrape(target, "", 10, 0))
         data["source_type"] = "bbc"
         return data
     if _is_wiki(target):
-        data = wiki.scrape(target, "", 10, 0)
+        data = dict(wiki.scrape(target, "", 10, 0))
         data["source_type"] = "wiki"
         return data
     if _is_espn(target):
-        data = espn.scrape(target, "", 10, 0)
+        data = dict(espn.scrape(target, "", 10, 0))
         data["source_type"] = "espn"
         return data
     if _is_aljazeera(target):
-        data = aljazeera.scrape(target, "", 10, 0)
+        data = dict(aljazeera.scrape(target, "", 10, 0))
         data["source_type"] = "aljazeera"
         return data
     if _is_dw(target):
-        data = dw.scrape(target, "", 10, 0)
+        data = dict(dw.scrape(target, "", 10, 0))
         data["source_type"] = "dw"
         return data
     if _is_guardian(target):
-        data = guardian.scrape(target, "", 10, 0)
+        data = dict(guardian.scrape(target, "", 10, 0))
         data["source_type"] = "guardian"
         return data
     if _is_telegram(target):
-        data = telegram.scrape(target, "", 10, 0)
+        data = dict(telegram.scrape(target, "", 10, 0))
         data["source_type"] = "telegram"
         return data
     if _is_deepmind(target):
-        data = deepmind.scrape(target, "", 10, 0)
+        data = dict(deepmind.scrape(target, "", 10, 0))
         data["source_type"] = "deepmind"
         return data
     if _is_openai(target):
-        data = openai_news.scrape(target, "", 10, 0)
+        data = dict(openai_news.scrape(target, "", 10, 0))
         data["source_type"] = "openai"
         return data
     if _is_techcrunch(target):
-        data = techcrunch.scrape(target, "", 10, 0)
+        data = dict(techcrunch.scrape(target, "", 10, 0))
         data["source_type"] = "techcrunch"
         return data
     if _is_ign(target):
-        data = ign.scrape(target, "", 10, 0)
+        data = dict(ign.scrape(target, "", 10, 0))
         data["source_type"] = "ign"
         return data
     if _is_gamerant(target):
-        data = gamerant.scrape(target, "", 10, 0)
+        data = dict(gamerant.scrape(target, "", 10, 0))
         data["source_type"] = "gamerant"
         return data
     if _is_nme(target):
-        data = nme.scrape(target, "", 10, 0)
+        data = dict(nme.scrape(target, "", 10, 0))
         data["source_type"] = "nme"
         return data
     if _is_cbr(target):
-        data = cbr.scrape(target, "", 10, 0)
+        data = dict(cbr.scrape(target, "", 10, 0))
         data["source_type"] = "cbr"
         return data
     return _page(target)

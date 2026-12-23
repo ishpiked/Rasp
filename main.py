@@ -10,7 +10,9 @@ if not sys.dont_write_bytecode:
         os.execv(sys.executable, [sys.executable, "-B", *sys.argv])
 
 import asyncio
+import re
 import time
+from hmac import compare_digest
 from urllib.error import HTTPError, URLError
 
 from fastapi import FastAPI, Request
@@ -34,6 +36,11 @@ import weather
 import wiki
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+_ROUTES = {
+    "bbc", "wiki", "espn", "aljazeera", "dw", "guardian", "cbr", "gamerant",
+    "ign", "nme", "telegram", "deepmind", "openai", "techcrunch", "weather",
+    "health", "docs", "redoc", "openapi.json",
+}
 API_KEY = os.environ.get("RASP_API_KEY", "7050288267")
 BLOCKED_TEXT = "eeh hee cheeky boy"
 STARTED_AT = time.time()
@@ -53,8 +60,8 @@ async def read_root(
     query: str = "",
     search: str = "",
     filter: str = "",
-    limit: int = 10,
-    offset: int = 0,
+    limit: str = "10",
+    offset: str = "0",
     key: str = "",
 ):
     started = time.perf_counter()
@@ -86,7 +93,30 @@ async def read_root(
             elif k == "filter" and not filter:
                 filter = v
 
+    # Tolerate invalid limit/offset instead of FastAPI 422s.
+    try:
+        limit = int(limit)
+    except Exception:
+        limit = 10
+    try:
+        offset = int(offset)
+    except Exception:
+        offset = 0
+
+    # Case-insensitive search=/link= prefixes (term itself keeps its case).
+    _pl = path.lower()
+    if _pl.startswith("search="):
+        path = "search=" + path[len("search="):]
+    elif _pl.startswith("link="):
+        path = "link=" + path[len("link="):]
+    elif _pl in ("search", "link"):
+        path = _pl
+
     parts = [p for p in path.split("/") if p]
+    # Case-insensitive endpoint segment (e.g. /BBC, /IGN); query-like
+    # segments such as "search=..." are left untouched.
+    if parts and parts[0].lower() in _ROUTES:
+        parts[0] = parts[0].lower()
     head = parts[0].lower() if parts else ""
 
     if head in ("", "health"):
@@ -100,7 +130,7 @@ async def read_root(
         return PlainTextResponse(BLOCKED_TEXT, status_code=403)
 
     given = key or request.query_params.get("api_key") or request.headers.get("x-api-key") or ""
-    if not API_KEY or given != API_KEY:
+    if not API_KEY or not compare_digest(given, API_KEY):
         return PlainTextResponse(BLOCKED_TEXT, status_code=403)
     if parts and parts[0] == "bbc":
         term = search or query
@@ -396,6 +426,9 @@ async def read_root(
 
     if path == "link" or path.startswith("link="):
         url = path.split("=", 1)[1] if path.startswith("link=") else (link or search or query)
+        _scheme = re.match(r"^([a-zA-Z][a-zA-Z0-9+.\-]*):", url or "")
+        if _scheme and _scheme.group(1).lower() not in ("http", "https"):
+            return _json({"error": "unsupported link scheme"}, started, status_code=400)
         if url.startswith("https:/") and not url.startswith("https://"):
             url = "https://" + url[len("https:/"):]
         elif url.startswith("http:/") and not url.startswith("http://"):

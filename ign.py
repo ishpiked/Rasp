@@ -271,6 +271,11 @@ def scrape(link=None, query=None, limit=10, offset=0, topic=None):
     else:
         items, _total = _rss_items(needle, limit, offset)
         data = {"source": source, "query": query or "", "limit": limit, "offset": offset, "count": len(items), "items": items}
-    with _LOCK:
-        _CACHE[key] = (now, data)
+    # Don't cache empty listings (often transient RSS/network failures).
+    should_cache = True
+    if isinstance(data, dict) and data.get("items") is not None and not data.get("items") and not data.get("error"):
+        should_cache = False
+    if should_cache:
+        with _LOCK:
+            _CACHE[key] = (now, data)
     return data

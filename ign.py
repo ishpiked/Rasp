@@ -1,4 +1,5 @@
 import json, re
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from html.parser import HTMLParser
 from threading import Lock
 from time import time
@@ -8,8 +9,11 @@ import xml.etree.ElementTree as ET
 
 DEFAULT_URL = "https://www.ign.com/"
 RSS_URL = "https://www.ign.com/rss/v2/articles/feed"
-TIMEOUT = 10
+TIMEOUT = 6
 CACHE_TTL = 300
+FEED_TTL = 300
+FEED_PAGES = 5
+FEED_BUDGET_S = 3
 MAX_BYTES = 800000
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36",
@@ -17,6 +21,8 @@ HEADERS = {
 }
 _CACHE = {}
 _LOCK = Lock()
+_FEED = {"ts": 0.0, "items": []}
+_FEED_LOCK = Lock()
 
 
 class _P(HTMLParser):
@@ -163,39 +169,86 @@ def _fetch(url, max_bytes=MAX_BYTES):
         return resp.read(max_bytes).decode("utf-8", "ignore")
 
 
-def _rss_items(needle, limit, offset):
-    # IGN has no server-side search; when a query is given we scan several recent RSS pages.
-    pages = 5 if needle else 1
-    items = []
-    seen = set()
-    for i in range(pages):
-        url = RSS_URL if i == 0 else f"{RSS_URL}?start={i*20}&count=20"
+def _parse_page(xml):
+    try:
+        root = ET.fromstring(xml)
+    except Exception:
+        return []
+    out = []
+    for item in root.findall('.//item'):
+        title = (item.findtext('title') or '').strip()
+        link = (item.findtext('link') or '').strip()
+        if not link:
+            continue
+        desc = re.sub('<[^>]+>', ' ', (item.findtext('description') or ''))
+        desc = ' '.join(desc.split()).strip()
+        date = (item.findtext('pubDate') or '').strip()
+        out.append({"title": title, "url": link, "date": date, "description": desc[:300]})
+    return out
+
+
+def _fetch_page(i):
+    url = RSS_URL if i == 0 else f"{RSS_URL}?start={i*20}&count=20"
+    try:
+        return _parse_page(_fetch(url, 600000))
+    except Exception:
+        return []
+
+
+def _get_feed():
+    # Shared cached feed (100 recent items). Fetched once in parallel,
+    # then reused for every listing/search until FEED_TTL expires.
+    now = time()
+    if _FEED["items"] and now - _FEED["ts"] < FEED_TTL:
+        return list(_FEED["items"])
+    with _FEED_LOCK:
+        now = time()
+        if _FEED["items"] and now - _FEED["ts"] < FEED_TTL:
+            return list(_FEED["items"])
+        items = []
+        seen = set()
+        pages = [[] for _ in range(FEED_PAGES)]
+        ex = ThreadPoolExecutor(max_workers=FEED_PAGES)
         try:
-            xml = _fetch(url, 1500000)
-            root = ET.fromstring(xml)
-        except Exception:
-            if i == 0:
-                return [], 0
-            break
-        batch = root.findall('.//item')
-        if not batch:
-            break
-        for item in batch:
-            title = (item.findtext('title') or '').strip()
-            link = (item.findtext('link') or '').strip()
-            if not link or link in seen:
-                continue
-            seen.add(link)
-            desc = re.sub('<[^>]+>', ' ', (item.findtext('description') or ''))
-            desc = ' '.join(desc.split()).strip()
-            date = (item.findtext('pubDate') or '').strip()
-            if needle and needle not in title.lower() and needle not in desc.lower() and needle not in link.lower():
-                continue
-            items.append({"title": title, "url": link, "date": date, "description": desc[:300]})
-        # if no query, one page is enough
-        if not needle:
-            break
-    return items[offset:offset + limit], len(items)
+            futs = {ex.submit(_fetch_page, i): i for i in range(FEED_PAGES)}
+            try:
+                for fut in as_completed(futs, timeout=FEED_BUDGET_S):
+                    try:
+                        pages[futs[fut]] = fut.result()
+                    except Exception:
+                        pass
+            except Exception:
+                # Budget exceeded: keep pages that finished, ignore stalled ones.
+                pass
+        finally:
+            # Don't block on stalled page fetches; they time out on their own.
+            ex.shutdown(wait=False, cancel_futures=True)
+        for batch in pages:
+            for it in batch:
+                if it["url"] in seen:
+                    continue
+                seen.add(it["url"])
+                items.append(it)
+        if items:
+            _FEED["ts"] = time()
+            _FEED["items"] = items
+            return list(items)
+        # Refresh failed: fall back to stale cache if we have any.
+        return list(_FEED["items"])
+
+
+def _rss_items(needle, limit, offset):
+    # IGN has no server-side search; filter the cached recent feed in memory.
+    feed = _get_feed()
+    if needle:
+        tokens = needle.split()
+
+        def _hit(it):
+            hay = f"{it.get('title', '')} {it.get('description', '')} {it.get('url', '')}".lower()
+            return needle in hay or (tokens and all(t in hay for t in tokens))
+
+        feed = [it for it in feed if _hit(it)]
+    return [dict(it) for it in feed[offset:offset + limit]], len(feed)
 
 
 def _article(url):

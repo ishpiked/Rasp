@@ -12,6 +12,7 @@ import deepmind
 import dw
 import espn
 import guardian
+import ign
 import openai as openai_news
 import techcrunch
 import telegram
@@ -67,6 +68,11 @@ def _is_openai(url):
 def _is_techcrunch(url):
     host = (urlparse(url).hostname or "").lower()
     return host == "techcrunch.com" or host.endswith(".techcrunch.com")
+
+
+def _is_ign(url):
+    host = (urlparse(url).hostname or "").lower()
+    return host == "ign.com" or host.endswith(".ign.com")
 
 
 class _Page(HTMLParser):
@@ -314,6 +320,7 @@ SEARCH_SOURCES = [
     ("dw", lambda q, per, offset: dw.scrape("https://www.dw.com/en/", q, per, offset)),
     ("wiki", lambda q, per, offset: wiki.scrape("https://en.wikipedia.org/wiki/Main_Page", q, per, offset) if q else {"items": []}),
     ("techcrunch", lambda q, per, offset: techcrunch.scrape("https://techcrunch.com/", q, per, offset)),
+    ("ign", lambda q, per, offset: ign.scrape("https://www.ign.com/", q, per, offset)),
     ("openai", lambda q, per, offset: openai_news.scrape("https://openai.com/news/", q, per, offset)),
     ("deepmind", lambda q, per, offset: deepmind.scrape("https://deepmind.google/blog/", q, per, offset)),
     ("telegram", lambda q, per, offset: telegram.scrape("https://telegram.org/blog", q, per, offset)),
@@ -453,5 +460,9 @@ def link(url):
     if _is_techcrunch(target):
         data = techcrunch.scrape(target, "", 10, 0)
         data["source_type"] = "techcrunch"
+        return data
+    if _is_ign(target):
+        data = ign.scrape(target, "", 10, 0)
+        data["source_type"] = "ign"
         return data
     return _page(target)

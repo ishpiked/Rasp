@@ -18,6 +18,7 @@ from fastapi.responses import JSONResponse, PlainTextResponse
 
 import aljazeera
 import bbc
+import cbr
 import deepmind
 import dw
 import espn
@@ -212,6 +213,26 @@ async def read_root(
         src = link or "https://www.theguardian.com/"
         try:
             data = await asyncio.to_thread(guardian.scrape, src, term, limit, offset, topic)
+        except ValueError as exc:
+            return _json({"error": str(exc)}, started, status_code=400)
+        except HTTPError as exc:
+            return _json({"error": f"upstream unavailable ({exc.code})", "status": exc.code}, started, status_code=200)
+        except URLError as exc:
+            return _json({"error": f"upstream unavailable ({getattr(exc, 'reason', exc)})"}, started, status_code=200)
+        except Exception as exc:
+            return _json({"error": str(exc)}, started, status_code=502)
+        return _json(data, started, headers={"Cache-Control": "public, s-maxage=300, stale-while-revalidate=3600"})
+
+    if parts and parts[0] == "cbr":
+        term = search or query
+        topic = filter
+        if len(parts) >= 3 and parts[1] == "search":
+            topic = topic or parts[2]
+        elif len(parts) == 2 and parts[1] != "":
+            topic = topic or parts[1]
+        src = link or "https://www.cbr.com/"
+        try:
+            data = await asyncio.to_thread(cbr.scrape, src, term, limit, offset, topic)
         except ValueError as exc:
             return _json({"error": str(exc)}, started, status_code=400)
         except HTTPError as exc:

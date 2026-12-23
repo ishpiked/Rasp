@@ -8,6 +8,7 @@ from urllib.request import Request, urlopen
 
 import aljazeera
 import bbc
+import cbr
 import deepmind
 import dw
 import espn
@@ -79,6 +80,11 @@ def _is_ign(url):
 def _is_gamerant(url):
     host = (urlparse(url).hostname or "").lower()
     return host == "gamerant.com" or host.endswith(".gamerant.com")
+
+
+def _is_cbr(url):
+    host = (urlparse(url).hostname or "").lower()
+    return host == "cbr.com" or host.endswith(".cbr.com")
 
 
 class _Page(HTMLParser):
@@ -328,6 +334,7 @@ SEARCH_SOURCES = [
     ("techcrunch", lambda q, per, offset: techcrunch.scrape("https://techcrunch.com/", q, per, offset)),
     ("ign", lambda q, per, offset: ign.scrape("https://www.ign.com/", q, per, offset)),
     ("gamerant", lambda q, per, offset: gamerant.scrape("https://gamerant.com/", q, per, offset)),
+    ("cbr", lambda q, per, offset: cbr.scrape("https://www.cbr.com/", q, per, offset)),
     ("openai", lambda q, per, offset: openai_news.scrape("https://openai.com/news/", q, per, offset)),
     ("deepmind", lambda q, per, offset: deepmind.scrape("https://deepmind.google/blog/", q, per, offset)),
     ("telegram", lambda q, per, offset: telegram.scrape("https://telegram.org/blog", q, per, offset)),
@@ -475,5 +482,9 @@ def link(url):
     if _is_gamerant(target):
         data = gamerant.scrape(target, "", 10, 0)
         data["source_type"] = "gamerant"
+        return data
+    if _is_cbr(target):
+        data = cbr.scrape(target, "", 10, 0)
+        data["source_type"] = "cbr"
         return data
     return _page(target)

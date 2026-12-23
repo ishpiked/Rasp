@@ -19,7 +19,6 @@ import deepmind
 import dw
 import espn
 import gamerant
-import genius
 import guardian
 import ign
 import nme
@@ -119,11 +118,6 @@ def _is_collider(url):
 def _is_screenrant(url):
     host = (urlparse(url).hostname or "").lower()
     return host == "screenrant.com" or host.endswith(".screenrant.com")
-
-
-def _is_genius(url):
-    host = (urlparse(url).hostname or "").lower()
-    return host == "genius.com" or host.endswith(".genius.com")
 
 
 def _is_cbr(url):
@@ -527,7 +521,6 @@ SEARCH_SOURCES = [
     ("comicbook", lambda q, per, offset: comicbook.scrape("https://comicbook.com/", q, per, offset)),
     ("collider", lambda q, per, offset: collider.scrape("https://collider.com/", q, per, offset)),
     ("screenrant", lambda q, per, offset: screenrant.scrape("https://screenrant.com/", q, per, offset)),
-    ("genius", lambda q, per, offset: genius.scrape("https://genius.com/", q, per, offset)),
     ("espn", lambda q, per, offset: _espn_search(q, per, offset)),
 ]
 
@@ -706,9 +699,5 @@ def link(url):
     if _is_screenrant(target):
         data = dict(screenrant.scrape(target, "", 10, 0))
         data["source_type"] = "screenrant"
-        return data
-    if _is_genius(target):
-        data = dict(genius.scrape(target, "", 10, 0))
-        data["source_type"] = "genius"
         return data
     return _page(target)

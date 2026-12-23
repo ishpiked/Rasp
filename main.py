@@ -16,7 +16,9 @@ from hmac import compare_digest
 from urllib.error import HTTPError, URLError
 
 from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, PlainTextResponse
+from starlette.exceptions import HTTPException as _StarletteHTTPException
 
 import aljazeera
 import ann
@@ -52,9 +54,22 @@ STARTED_AT = time.time()
 
 
 def _json(content, started, status_code=200, headers=None):
+    # Every error/fallback response is the blocked text, never error JSON.
+    if isinstance(content, dict) and content.get("error"):
+        return PlainTextResponse(BLOCKED_TEXT, status_code=status_code)
     if isinstance(content, dict):
         content = {**content, "latency_ms": round((time.perf_counter() - started) * 1000, 2)}
     return JSONResponse(content=content, status_code=status_code, headers=headers)
+
+
+@app.exception_handler(_StarletteHTTPException)
+async def _http_exception_handler(request, exc):
+    return PlainTextResponse(BLOCKED_TEXT, status_code=exc.status_code)
+
+
+@app.exception_handler(RequestValidationError)
+async def _validation_exception_handler(request, exc):
+    return PlainTextResponse(BLOCKED_TEXT, status_code=422)
 
 
 @app.get("/{path:path}")

@@ -501,14 +501,14 @@ def _direct_listing(url, params, needle, n):
 
 
 def _arctic_search(params, needle, n):
-    # Arctic Shift currently fails server-side on larger limits; cap at 5
+    # Arctic Shift currently fails server-side on larger limits; cap at 3
     # so a small/fast result beats a slow failure.
     params = dict(params or {})
     try:
-        if int(params.get("limit") or 0) > 5:
-            params["limit"] = 5
+        if int(params.get("limit") or 0) > 3:
+            params["limit"] = 3
     except Exception:
-        params["limit"] = 5
+        params["limit"] = 3
     return _posts_from_archive(_get_json(ARCTIC_SEARCH, params) or {}, needle, n)
 
 
@@ -518,7 +518,7 @@ def _pullpush_search(params, needle, n):
 
 def _arctic_recent_filtered(needle, n):
     # Last-resort: filter the newest archive page client-side.
-    rows = _posts_from_archive(_get_json(ARCTIC_SEARCH, {"limit": 5, "sort": "desc"}) or {}, needle, n)
+    rows = _posts_from_archive(_get_json(ARCTIC_SEARCH, {"limit": 3, "sort": "desc"}) or {}, needle, n)
     return rows
 
 

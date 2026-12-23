@@ -23,7 +23,6 @@ import guardian
 import ign
 import nme
 import openai as openai_news
-import reddit
 import screenrant
 import techcrunch
 import telegram
@@ -119,10 +118,6 @@ def _is_collider(url):
 def _is_screenrant(url):
     host = (urlparse(url).hostname or "").lower()
     return host == "screenrant.com" or host.endswith(".screenrant.com")
-
-
-def _is_reddit(url):
-    return reddit.is_reddit_url(url)
 
 
 def _is_cbr(url):
@@ -526,7 +521,6 @@ SEARCH_SOURCES = [
     ("comicbook", lambda q, per, offset: comicbook.scrape("https://comicbook.com/", q, per, offset)),
     ("collider", lambda q, per, offset: collider.scrape("https://collider.com/", q, per, offset)),
     ("screenrant", lambda q, per, offset: screenrant.scrape("https://screenrant.com/", q, per, offset)),
-    ("reddit", lambda q, per, offset: reddit.scrape("https://www.reddit.com/", q, per, offset)),
     ("espn", lambda q, per, offset: _espn_search(q, per, offset)),
 ]
 
@@ -705,9 +699,5 @@ def link(url):
     if _is_screenrant(target):
         data = dict(screenrant.scrape(target, "", 10, 0))
         data["source_type"] = "screenrant"
-        return data
-    if _is_reddit(target):
-        data = dict(reddit.scrape(target, "", 10, 0))
-        data["source_type"] = "reddit"
         return data
     return _page(target)

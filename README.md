@@ -40,7 +40,6 @@ Set your key with the `RASP_API_KEY` environment variable.
 - `GET /comicbook` - scrapes ComicBook. Supports `link`, `search`, `filter`/topic, `limit`, `offset`.
 - `GET /collider` - scrapes Collider. Supports `link`, `search`, `filter`/topic, `limit`, `offset`.
 - `GET /screenrant` - scrapes ScreenRant. Supports `link`, `search`, `filter`/topic, `limit`, `offset`.
-- `GET /reddit` - scrapes Reddit posts/comments (with timestamps) and search. Supports `link` (post/community), `search`, `filter`/topic, `limit`, `offset`. Optional OAuth via `RASP_REDDIT_CLIENT_ID`/`RASP_REDDIT_CLIENT_SECRET`/`RASP_REDDIT_USER_AGENT`.
 - `GET /ign` - scrapes IGN. Supports `link`, `search`, `filter`/topic, `limit`, `offset`.
 - `GET /telegram` - scrapes Telegram blog. Supports `link`, `search`, `limit`, `offset`.
 - `GET /deepmind` - scrapes DeepMind blog (RSS). Supports `link`, `search`, `limit`, `offset`.

@@ -8,7 +8,7 @@ import xml.etree.ElementTree as ET
 
 DEFAULT_URL = "https://www.cbr.com/"
 RSS_URL = "https://www.cbr.com/feed/"
-TIMEOUT = 10
+TIMEOUT = 8
 CACHE_TTL = 300
 MAX_BYTES = 800000
 HEADERS = {
@@ -17,6 +17,8 @@ HEADERS = {
 }
 _CACHE = {}
 _LOCK = Lock()
+_FEED = {"ts": 0.0, "items": []}
+_FEED_LOCK = Lock()
 
 
 class _P(HTMLParser):
@@ -135,30 +137,77 @@ def _fetch(url, max_bytes=MAX_BYTES):
         return resp.read(max_bytes).decode("utf-8", "ignore")
 
 
+def _get_feed():
+    # Shared cached RSS feed; parsed once, then filtered in memory for
+    # every listing/search until CACHE_TTL expires.
+    now = time()
+    if _FEED["items"] and now - _FEED["ts"] < CACHE_TTL:
+        return list(_FEED["items"])
+    with _FEED_LOCK:
+        now = time()
+        if _FEED["items"] and now - _FEED["ts"] < CACHE_TTL:
+            return list(_FEED["items"])
+        try:
+            xml = _fetch(RSS_URL, 600000)
+            root = ET.fromstring(xml)
+        except Exception:
+            return list(_FEED["items"])
+        items = []
+        for item in root.findall('.//item'):
+            title = (item.findtext('title') or '').strip()
+            link = (item.findtext('link') or '').strip()
+            if not link:
+                continue
+            desc = re.sub('<[^>]+>', ' ', (item.findtext('description') or ''))
+            desc = ' '.join(desc.split()).strip()
+            date = (item.findtext('pubDate') or '').strip()
+            items.append({"title": title, "url": link, "date": date, "description": desc[:300]})
+        if items:
+            _FEED["ts"] = time()
+            _FEED["items"] = items
+            return list(items)
+        return list(_FEED["items"])
+
+
 def _rss_items(needle, limit, offset):
-    try:
-        xml = _fetch(RSS_URL, 1500000)
-        root = ET.fromstring(xml)
-    except Exception:
-        return [], 0
-    items = []
-    for item in root.findall('.//item'):
-        title = (item.findtext('title') or '').strip()
-        link = (item.findtext('link') or '').strip()
-        desc = re.sub('<[^>]+>', ' ', (item.findtext('description') or ''))
-        desc = ' '.join(desc.split()).strip()
-        date = (item.findtext('pubDate') or '').strip()
-        if needle and needle not in title.lower() and needle not in desc.lower() and needle not in link.lower():
-            continue
-        items.append({"title": title, "url": link, "date": date, "description": desc[:300]})
-    return items[offset:offset + limit], len(items)
+    feed = _get_feed()
+    if needle:
+        tokens = needle.split()
+
+        def _hit(it):
+            hay = f"{it.get('title', '')} {it.get('description', '')} {it.get('url', '')}".lower()
+            return needle in hay or (tokens and all(t in hay for t in tokens))
+
+        feed = [it for it in feed if _hit(it)]
+    return [dict(it) for it in feed[offset:offset + limit]], len(feed)
+
+
+
+_HOME = {}
+
+
+def _home_links(source):
+    # Cache parsed homepage links so miss-term searches filter in memory
+    # instead of refetching/reparsing the full homepage every time.
+    now = time()
+    with _FEED_LOCK:
+        c = _HOME.get(source)
+        if c and now - c[0] < CACHE_TTL:
+            return list(c[1])
+    html = _fetch(source)
+    p = _P(); p.feed(html)
+    links = list(p.links)
+    if links:
+        with _FEED_LOCK:
+            if len(_HOME) >= 8:
+                _HOME.clear()
+            _HOME[source] = (now, links)
+    return links
 
 
 def _listing_from_html(source, needle, limit, offset):
-    html = _fetch(source)
-    p = _P(); p.feed(html)
     seen = set(); items = []
-    for it in p.links:
+    for it in _home_links(source):
         url = it["url"].split("?", 1)[0]
         if not _is_article(url): continue
         title = " ".join(it["title"].split()).strip()

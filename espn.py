@@ -8,7 +8,7 @@ from urllib.request import Request, urlopen
 from urllib.error import HTTPError, URLError
 
 DEFAULT_URL = "https://www.espn.in/"
-TIMEOUT = 10
+TIMEOUT = 6
 CACHE_TTL = 180
 MAX_BYTES = 1500000
 HEADERS = {
@@ -52,6 +52,7 @@ SCOREBOARD = {
 }
 
 _CACHE = {}
+_PAGES = {}
 _LOCK = Lock()
 
 
@@ -190,6 +191,22 @@ def _fetch(source, max_bytes=None):
     req = Request(source, headers=HEADERS)
     with urlopen(req, timeout=TIMEOUT) as resp:
         return resp.read(max_bytes or MAX_BYTES).decode("utf-8", errors="ignore")
+
+
+def _fetch_cached(source):
+    # Page-level cache: different query/limit combos against the same ESPN
+    # page reuse one fetch+download instead of refetching up to 1.5MB.
+    now = time()
+    with _LOCK:
+        c = _PAGES.get(source)
+        if c and now - c[0] < CACHE_TTL:
+            return c[1]
+    html = _fetch(source)
+    with _LOCK:
+        if len(_PAGES) >= 32:
+            _PAGES.clear()
+        _PAGES[source] = (now, html)
+    return html
 
 
 def _fitt(html):
@@ -964,7 +981,7 @@ def scrape(link=None, query=None, limit=10, offset=0, topic=None):
             return cached[1]
 
     try:
-        html = _fetch(source)
+        html = _fetch_cached(source)
     except HTTPError as e:
         return {
             "source": source,
@@ -984,9 +1001,6 @@ def scrape(link=None, query=None, limit=10, offset=0, topic=None):
             "source_type": "espn",
             "error": f"upstream unavailable ({e})",
         }
-    parser = _Parser()
-    parser.feed(html)
-
     if _is_match(source):
         data = _match(source, html)
         with _LOCK:
@@ -1004,6 +1018,8 @@ def scrape(link=None, query=None, limit=10, offset=0, topic=None):
         return data
 
     if _is_story(source):
+        parser = _Parser()
+        parser.feed(html)
         data = _article(source, parser)
         with _LOCK:
             _CACHE[key] = (now, data)
@@ -1028,6 +1044,8 @@ def scrape(link=None, query=None, limit=10, offset=0, topic=None):
             _CACHE[key] = (now, data)
         return data
 
+    parser = _Parser()
+    parser.feed(html)
     window = _collect_items(parser, needle, limit, offset)
     # if no story items found, try generic extraction (could be a league/team/stats page)
     if not window:

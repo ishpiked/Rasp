@@ -1,4 +1,4 @@
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from html.parser import HTMLParser
@@ -284,47 +284,73 @@ def _score_item(item, query, now):
     return score
 
 
+SEARCH_BUDGET_S = 2.5
+
+
 def _espn_search(q, per, offset):
     items = []
-    # normal listing/search
-    try:
-        items.extend((espn.scrape("https://www.espn.in/", q, per, offset) or {}).get("items", []))
-    except Exception:
-        pass
+    sport_urls = []
     if q:
         ql = q.lower()
         sport_urls = ["https://www.espn.in/football/scoreboard", "https://www.espn.in/nba/scoreboard", "https://www.espn.in/cricket/scores"]
-        if any(w in ql for w in ("nba","basketball","lakers","celtics","warriors")):
+        if any(w in ql for w in ("nba", "basketball", "lakers", "celtics", "warriors")):
             sport_urls = ["https://www.espn.in/nba/scoreboard"] + sport_urls
-        if any(w in ql for w in ("cricket","ipl","t20","odi","test")):
+        if any(w in ql for w in ("cricket", "ipl", "t20", "odi", "test")):
             sport_urls = ["https://www.espn.in/cricket/scores"] + sport_urls
+
+    def _run_listing():
+        try:
+            return (espn.scrape("https://www.espn.in/", q, per, offset) or {}).get("items", [])
+        except Exception:
+            return []
+
+    def _run_board(url):
+        try:
+            return espn.scrape(url, "", 20, 0) or {}
+        except Exception:
+            return {}
+
+    # Listing + scoreboards in parallel instead of serially.
+    boards = []
+    with ThreadPoolExecutor(max_workers=3) as ex:
+        futs = {ex.submit(_run_listing): "listing"}
         for url in sport_urls[:2]:
+            futs[ex.submit(_run_board, url)] = url
+        for fut, tag in futs.items():
             try:
-                data = espn.scrape(url, "", 20, 0) or {}
-                for ev in (data.get("events") or []):
-                    name = str(ev.get("name") or "")
-                    teams = " ".join(str(t.get("name") or t.get("abbrev") or "") for t in (ev.get("teams") or []))
-                    hay = (name + " " + teams).lower()
-                    stop = {"latest","match","game","today","vs","v","in","the","of","a","an","for","to","and","on","at","with","from","news","live","update","updates"}
-                    tokens = [t for t in re.split(r"\s+", ql) if len(t) > 2 and t not in stop]
-                    if tokens:
-                        matches = sum(1 for t in tokens if t in hay)
-                        strong = any(len(t) >= 5 and t in hay for t in tokens)
-                        if matches == 0:
-                            continue
-                        if len(tokens) >= 2 and matches < 2 and not strong:
-                            continue
-                    title = name or teams
-                    status = ev.get("status") or ""
-                    if status: title = f"{title} ({status})"
-                    link = ev.get("link") or url
-                    items.append({"title": title, "url": link, "date": ev.get("date") or ""})
+                res = fut.result()
             except Exception:
-                pass
+                continue
+            if tag == "listing":
+                items.extend(res or [])
+            else:
+                boards.append((tag, res or {}))
+
+    if q:
+        ql = q.lower()
+        stop = {"latest", "match", "game", "today", "vs", "v", "in", "the", "of", "a", "an", "for", "to", "and", "on", "at", "with", "from", "news", "live", "update", "updates"}
+        tokens = [t for t in re.split(r"\s+", ql) if len(t) > 2 and t not in stop]
+        for board_url, data in boards:
+            for ev in (data.get("events") or []):
+                name = str(ev.get("name") or "")
+                teams = " ".join(str(t.get("name") or t.get("abbrev") or "") for t in (ev.get("teams") or []))
+                hay = (name + " " + teams).lower()
+                if tokens:
+                    matches = sum(1 for t in tokens if t in hay)
+                    strong = any(len(t) >= 5 and t in hay for t in tokens)
+                    if matches == 0:
+                        continue
+                    if len(tokens) >= 2 and matches < 2 and not strong:
+                        continue
+                title = name or teams
+                status = ev.get("status") or ""
+                if status: title = f"{title} ({status})"
+                link = ev.get("link") or board_url
+                items.append({"title": title, "url": link, "date": ev.get("date") or ""})
     # dedupe by url
-    seen=set(); out=[]
+    seen = set(); out = []
     for it in items:
-        u=it.get('url')
+        u = it.get('url')
         if not u or u in seen: continue
         seen.add(u); out.append(it)
     return {"items": out}
@@ -371,14 +397,21 @@ def search(query, limit=10, offset=0):
             return (name, [])
 
     results = {}
-    with ThreadPoolExecutor(max_workers=len(SEARCH_SOURCES)) as ex:
-        futs = [ex.submit(_run, name, fn) for name, fn in SEARCH_SOURCES]
-        for f in futs:
-            try:
-                name, items_list = f.result()
-            except Exception:
-                continue
-            results[name] = items_list
+    ex = ThreadPoolExecutor(max_workers=len(SEARCH_SOURCES))
+    try:
+        futs = {ex.submit(_run, name, fn): name for name, fn in SEARCH_SOURCES}
+        try:
+            for f in as_completed(futs, timeout=SEARCH_BUDGET_S):
+                try:
+                    name, items_list = f.result()
+                except Exception:
+                    continue
+                results[name] = items_list
+        except Exception:
+            # Budget exceeded: keep sources that finished, drop stalled ones.
+            pass
+    finally:
+        ex.shutdown(wait=False, cancel_futures=True)
 
     now = datetime.now(timezone.utc)
     # Round-robin across every source that returned items (no source excluded).

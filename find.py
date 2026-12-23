@@ -9,16 +9,22 @@ from urllib.parse import urlparse
 from urllib.request import HTTPRedirectHandler, Request, build_opener, urlopen
 
 import aljazeera
+import ann
+import animecorner
 import bbc
 import cbr
+import collider
+import comicbook
 import deepmind
 import dw
 import espn
 import gamerant
+import genius
 import guardian
 import ign
 import nme
 import openai as openai_news
+import screenrant
 import techcrunch
 import telegram
 import wiki
@@ -88,6 +94,36 @@ def _is_gamerant(url):
 def _is_nme(url):
     host = (urlparse(url).hostname or "").lower()
     return host == "nme.com" or host.endswith(".nme.com")
+
+
+def _is_ann(url):
+    host = (urlparse(url).hostname or "").lower()
+    return host == "animenewsnetwork.com" or host.endswith(".animenewsnetwork.com")
+
+
+def _is_animecorner(url):
+    host = (urlparse(url).hostname or "").lower()
+    return host == "animecorner.me" or host.endswith(".animecorner.me")
+
+
+def _is_comicbook(url):
+    host = (urlparse(url).hostname or "").lower()
+    return host == "comicbook.com" or host.endswith(".comicbook.com")
+
+
+def _is_collider(url):
+    host = (urlparse(url).hostname or "").lower()
+    return host == "collider.com" or host.endswith(".collider.com")
+
+
+def _is_screenrant(url):
+    host = (urlparse(url).hostname or "").lower()
+    return host == "screenrant.com" or host.endswith(".screenrant.com")
+
+
+def _is_genius(url):
+    host = (urlparse(url).hostname or "").lower()
+    return host == "genius.com" or host.endswith(".genius.com")
 
 
 def _is_cbr(url):
@@ -486,6 +522,12 @@ SEARCH_SOURCES = [
     ("openai", lambda q, per, offset: openai_news.scrape("https://openai.com/news/", q, per, offset)),
     ("deepmind", lambda q, per, offset: deepmind.scrape("https://deepmind.google/blog/", q, per, offset)),
     ("telegram", lambda q, per, offset: telegram.scrape("https://telegram.org/blog", q, per, offset)),
+    ("ann", lambda q, per, offset: ann.scrape("https://www.animenewsnetwork.com/", q, per, offset)),
+    ("animecorner", lambda q, per, offset: animecorner.scrape("https://animecorner.me/", q, per, offset)),
+    ("comicbook", lambda q, per, offset: comicbook.scrape("https://comicbook.com/", q, per, offset)),
+    ("collider", lambda q, per, offset: collider.scrape("https://collider.com/", q, per, offset)),
+    ("screenrant", lambda q, per, offset: screenrant.scrape("https://screenrant.com/", q, per, offset)),
+    ("genius", lambda q, per, offset: genius.scrape("https://genius.com/", q, per, offset)),
     ("espn", lambda q, per, offset: _espn_search(q, per, offset)),
 ]
 
@@ -644,5 +686,29 @@ def link(url):
     if _is_cbr(target):
         data = dict(cbr.scrape(target, "", 10, 0))
         data["source_type"] = "cbr"
+        return data
+    if _is_ann(target):
+        data = dict(ann.scrape(target, "", 10, 0))
+        data["source_type"] = "ann"
+        return data
+    if _is_animecorner(target):
+        data = dict(animecorner.scrape(target, "", 10, 0))
+        data["source_type"] = "animecorner"
+        return data
+    if _is_comicbook(target):
+        data = dict(comicbook.scrape(target, "", 10, 0))
+        data["source_type"] = "comicbook"
+        return data
+    if _is_collider(target):
+        data = dict(collider.scrape(target, "", 10, 0))
+        data["source_type"] = "collider"
+        return data
+    if _is_screenrant(target):
+        data = dict(screenrant.scrape(target, "", 10, 0))
+        data["source_type"] = "screenrant"
+        return data
+    if _is_genius(target):
+        data = dict(genius.scrape(target, "", 10, 0))
+        data["source_type"] = "genius"
         return data
     return _page(target)

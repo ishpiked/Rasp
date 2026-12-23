@@ -19,24 +19,30 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, PlainTextResponse
 
 import aljazeera
+import ann
+import animecorner
 import bbc
 import cbr
+import collider
+import comicbook
 import deepmind
 import dw
 import espn
 import find
 import gamerant
+import genius
 import guardian
 import ign
 import nme
 import openai as openai_news
+import screenrant
 import techcrunch
 import telegram
 import weather
 import wiki
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
-_ROUTES = {
+_ROUTES = {"ann", "animecorner", "comicbook", "collider", "genius", "screenrant", 
     "bbc", "wiki", "espn", "aljazeera", "dw", "guardian", "cbr", "gamerant",
     "ign", "nme", "telegram", "deepmind", "openai", "techcrunch", "weather",
     "health", "docs", "redoc", "openapi.json",
@@ -384,6 +390,126 @@ async def read_root(
         src = link or "https://techcrunch.com/"
         try:
             data = await asyncio.to_thread(techcrunch.scrape, src, term, limit, offset)
+        except ValueError as exc:
+            return _json({"error": str(exc)}, started, status_code=400)
+        except HTTPError as exc:
+            return _json({"error": f"upstream unavailable ({exc.code})", "status": exc.code}, started, status_code=200)
+        except URLError as exc:
+            return _json({"error": f"upstream unavailable ({getattr(exc, 'reason', exc)})"}, started, status_code=200)
+        except Exception as exc:
+            return _json({"error": str(exc)}, started, status_code=502)
+        return _json(data, started, headers={"Cache-Control": "public, s-maxage=300, stale-while-revalidate=3600"})
+
+    if parts and parts[0] == "ann":
+        term = search or query
+        topic = filter
+        if len(parts) >= 3 and parts[1] == "search":
+            topic = topic or parts[2]
+        elif len(parts) == 2 and parts[1] != "":
+            topic = topic or parts[1]
+        src = link or "https://www.animenewsnetwork.com/"
+        try:
+            data = await asyncio.to_thread(ann.scrape, src, term, limit, offset, topic)
+        except ValueError as exc:
+            return _json({"error": str(exc)}, started, status_code=400)
+        except HTTPError as exc:
+            return _json({"error": f"upstream unavailable ({exc.code})", "status": exc.code}, started, status_code=200)
+        except URLError as exc:
+            return _json({"error": f"upstream unavailable ({getattr(exc, 'reason', exc)})"}, started, status_code=200)
+        except Exception as exc:
+            return _json({"error": str(exc)}, started, status_code=502)
+        return _json(data, started, headers={"Cache-Control": "public, s-maxage=300, stale-while-revalidate=3600"})
+
+    if parts and parts[0] == "animecorner":
+        term = search or query
+        topic = filter
+        if len(parts) >= 3 and parts[1] == "search":
+            topic = topic or parts[2]
+        elif len(parts) == 2 and parts[1] != "":
+            topic = topic or parts[1]
+        src = link or "https://animecorner.me/"
+        try:
+            data = await asyncio.to_thread(animecorner.scrape, src, term, limit, offset, topic)
+        except ValueError as exc:
+            return _json({"error": str(exc)}, started, status_code=400)
+        except HTTPError as exc:
+            return _json({"error": f"upstream unavailable ({exc.code})", "status": exc.code}, started, status_code=200)
+        except URLError as exc:
+            return _json({"error": f"upstream unavailable ({getattr(exc, 'reason', exc)})"}, started, status_code=200)
+        except Exception as exc:
+            return _json({"error": str(exc)}, started, status_code=502)
+        return _json(data, started, headers={"Cache-Control": "public, s-maxage=300, stale-while-revalidate=3600"})
+
+    if parts and parts[0] == "comicbook":
+        term = search or query
+        topic = filter
+        if len(parts) >= 3 and parts[1] == "search":
+            topic = topic or parts[2]
+        elif len(parts) == 2 and parts[1] != "":
+            topic = topic or parts[1]
+        src = link or "https://comicbook.com/"
+        try:
+            data = await asyncio.to_thread(comicbook.scrape, src, term, limit, offset, topic)
+        except ValueError as exc:
+            return _json({"error": str(exc)}, started, status_code=400)
+        except HTTPError as exc:
+            return _json({"error": f"upstream unavailable ({exc.code})", "status": exc.code}, started, status_code=200)
+        except URLError as exc:
+            return _json({"error": f"upstream unavailable ({getattr(exc, 'reason', exc)})"}, started, status_code=200)
+        except Exception as exc:
+            return _json({"error": str(exc)}, started, status_code=502)
+        return _json(data, started, headers={"Cache-Control": "public, s-maxage=300, stale-while-revalidate=3600"})
+
+    if parts and parts[0] == "collider":
+        term = search or query
+        topic = filter
+        if len(parts) >= 3 and parts[1] == "search":
+            topic = topic or parts[2]
+        elif len(parts) == 2 and parts[1] != "":
+            topic = topic or parts[1]
+        src = link or "https://collider.com/"
+        try:
+            data = await asyncio.to_thread(collider.scrape, src, term, limit, offset, topic)
+        except ValueError as exc:
+            return _json({"error": str(exc)}, started, status_code=400)
+        except HTTPError as exc:
+            return _json({"error": f"upstream unavailable ({exc.code})", "status": exc.code}, started, status_code=200)
+        except URLError as exc:
+            return _json({"error": f"upstream unavailable ({getattr(exc, 'reason', exc)})"}, started, status_code=200)
+        except Exception as exc:
+            return _json({"error": str(exc)}, started, status_code=502)
+        return _json(data, started, headers={"Cache-Control": "public, s-maxage=300, stale-while-revalidate=3600"})
+
+    if parts and parts[0] == "screenrant":
+        term = search or query
+        topic = filter
+        if len(parts) >= 3 and parts[1] == "search":
+            topic = topic or parts[2]
+        elif len(parts) == 2 and parts[1] != "":
+            topic = topic or parts[1]
+        src = link or "https://screenrant.com/"
+        try:
+            data = await asyncio.to_thread(screenrant.scrape, src, term, limit, offset, topic)
+        except ValueError as exc:
+            return _json({"error": str(exc)}, started, status_code=400)
+        except HTTPError as exc:
+            return _json({"error": f"upstream unavailable ({exc.code})", "status": exc.code}, started, status_code=200)
+        except URLError as exc:
+            return _json({"error": f"upstream unavailable ({getattr(exc, 'reason', exc)})"}, started, status_code=200)
+        except Exception as exc:
+            return _json({"error": str(exc)}, started, status_code=502)
+        return _json(data, started, headers={"Cache-Control": "public, s-maxage=300, stale-while-revalidate=3600"})
+
+    if parts and parts[0] == "genius":
+        term = search or query
+        topic = filter
+        if len(parts) >= 3 and parts[1] == "search":
+            topic = topic or parts[2]
+        elif len(parts) == 2 and parts[1] != "":
+            topic = topic or parts[1]
+        src = link or "https://genius.com/"
+        try:
+            data = await asyncio.to_thread(genius.scrape, src, term, limit, offset, topic)
         except ValueError as exc:
             return _json({"error": str(exc)}, started, status_code=400)
         except HTTPError as exc:

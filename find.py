@@ -15,6 +15,7 @@ import espn
 import gamerant
 import guardian
 import ign
+import nme
 import openai as openai_news
 import techcrunch
 import telegram
@@ -80,6 +81,11 @@ def _is_ign(url):
 def _is_gamerant(url):
     host = (urlparse(url).hostname or "").lower()
     return host == "gamerant.com" or host.endswith(".gamerant.com")
+
+
+def _is_nme(url):
+    host = (urlparse(url).hostname or "").lower()
+    return host == "nme.com" or host.endswith(".nme.com")
 
 
 def _is_cbr(url):
@@ -334,6 +340,7 @@ SEARCH_SOURCES = [
     ("techcrunch", lambda q, per, offset: techcrunch.scrape("https://techcrunch.com/", q, per, offset)),
     ("ign", lambda q, per, offset: ign.scrape("https://www.ign.com/", q, per, offset)),
     ("gamerant", lambda q, per, offset: gamerant.scrape("https://gamerant.com/", q, per, offset)),
+    ("nme", lambda q, per, offset: nme.scrape("https://www.nme.com/", q, per, offset)),
     ("cbr", lambda q, per, offset: cbr.scrape("https://www.cbr.com/", q, per, offset)),
     ("openai", lambda q, per, offset: openai_news.scrape("https://openai.com/news/", q, per, offset)),
     ("deepmind", lambda q, per, offset: deepmind.scrape("https://deepmind.google/blog/", q, per, offset)),
@@ -482,6 +489,10 @@ def link(url):
     if _is_gamerant(target):
         data = gamerant.scrape(target, "", 10, 0)
         data["source_type"] = "gamerant"
+        return data
+    if _is_nme(target):
+        data = nme.scrape(target, "", 10, 0)
+        data["source_type"] = "nme"
         return data
     if _is_cbr(target):
         data = cbr.scrape(target, "", 10, 0)

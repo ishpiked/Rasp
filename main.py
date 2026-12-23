@@ -26,6 +26,7 @@ import find
 import gamerant
 import guardian
 import ign
+import nme
 import openai as openai_news
 import techcrunch
 import telegram
@@ -253,6 +254,26 @@ async def read_root(
         src = link or "https://gamerant.com/"
         try:
             data = await asyncio.to_thread(gamerant.scrape, src, term, limit, offset, topic)
+        except ValueError as exc:
+            return _json({"error": str(exc)}, started, status_code=400)
+        except HTTPError as exc:
+            return _json({"error": f"upstream unavailable ({exc.code})", "status": exc.code}, started, status_code=200)
+        except URLError as exc:
+            return _json({"error": f"upstream unavailable ({getattr(exc, 'reason', exc)})"}, started, status_code=200)
+        except Exception as exc:
+            return _json({"error": str(exc)}, started, status_code=502)
+        return _json(data, started, headers={"Cache-Control": "public, s-maxage=300, stale-while-revalidate=3600"})
+
+    if parts and parts[0] == "nme":
+        term = search or query
+        topic = filter
+        if len(parts) >= 3 and parts[1] == "search":
+            topic = topic or parts[2]
+        elif len(parts) == 2 and parts[1] != "":
+            topic = topic or parts[1]
+        src = link or "https://www.nme.com/"
+        try:
+            data = await asyncio.to_thread(nme.scrape, src, term, limit, offset, topic)
         except ValueError as exc:
             return _json({"error": str(exc)}, started, status_code=400)
         except HTTPError as exc:

@@ -41,7 +41,7 @@ from sources.sports import espn
 from sources.tech import deepmind, techcrunch
 from sources.tech import openai as openai_news
 
-app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, debug=False)
 _ROUTES = {"ann", "animecorner", "comicbook", "collider", "screenrant", 
     "bbc", "wiki", "espn", "aljazeera", "dw", "guardian", "cbr", "gamerant",
     "ign", "nme", "telegram", "deepmind", "openai", "techcrunch", "weather",
@@ -57,7 +57,7 @@ MAX_PATH_LEN = 2048
 MAX_QUERY_LEN = 500
 MAX_URL_LEN = 2048
 MAX_FILTER_LEN = 100
-MAX_PARAM_LEN = 256
+MAX_PARAM_NAME_LEN = 32
 MAX_LIMIT = 100
 MAX_OFFSET = 1000
 MAX_QUERY_STRING_LEN = 4096
@@ -162,13 +162,23 @@ def _validate_query_string(request: Request) -> dict:
 
     seen = {}
     for k, v in parse_qsl(raw_qs_text, keep_blank_values=True, strict_parsing=False):
-        if len(k) > MAX_PARAM_LEN or len(v) > MAX_PARAM_LEN:
-            raise ValueError("parameter too long")
+        if len(k) > MAX_PARAM_NAME_LEN:
+            raise ValueError("parameter name too long")
         if _has_control_chars(k) or _has_control_chars(v):
             raise ValueError("invalid parameter")
         kl = k.lower()
         if kl not in ALLOWED_QUERY_PARAMS:
             raise ValueError("unsupported parameter")
+        # Endpoint-specific value length limits.
+        max_v = MAX_QUERY_LEN
+        if kl == "link":
+            max_v = MAX_URL_LEN
+        elif kl == "filter":
+            max_v = MAX_FILTER_LEN
+        elif kl in ("limit", "offset"):
+            max_v = 16
+        if len(v) > max_v:
+            raise ValueError("parameter too long")
         if kl in seen and seen[kl] != v:
             raise ValueError("duplicate parameter")
         seen[kl] = v
@@ -304,6 +314,11 @@ async def _busy_handler(request, exc):
     return JSONResponse(content={"error": "server busy"}, status_code=429, headers={**NO_STORE, "Retry-After": "1"})
 
 
+@app.exception_handler(Exception)
+async def _unhandled_exception_handler(request, exc):
+    return PlainTextResponse(BLOCKED_TEXT, status_code=500, headers=NO_STORE)
+
+
 @app.get("/{path:path}")
 async def read_root(
     request: Request,
@@ -367,7 +382,16 @@ async def read_root(
             kl = k.lower()
             if kl not in ALLOWED_PATH_PARAMS:
                 return _json({"error": "bad request"}, started, status_code=400)
-            if len(k) > MAX_PARAM_LEN or len(v) > MAX_PARAM_LEN:
+            if len(k) > MAX_PARAM_NAME_LEN:
+                return _json({"error": "bad request"}, started, status_code=400)
+            max_v = MAX_QUERY_LEN
+            if kl == "link":
+                max_v = MAX_URL_LEN
+            elif kl == "filter":
+                max_v = MAX_FILTER_LEN
+            elif kl in ("limit", "offset"):
+                max_v = 16
+            if len(v) > max_v:
                 return _json({"error": "bad request"}, started, status_code=400)
             try:
                 _validate_pct_encoding(v)
@@ -465,16 +489,16 @@ async def read_root(
         src = link or "https://www.bbc.com/"
         try:
             data = await _run_blocking(bbc.scrape, src, term, limit, offset, topic)
-        except ValueError as exc:
-            return _json({"error": str(exc)}, started, status_code=400)
+        except ValueError:
+            return _json({"error": "bad request"}, started, status_code=400)
         except HTTPError as exc:
-            return _json({"error": f"upstream unavailable ({exc.code})", "status": exc.code}, started, status_code=200)
-        except URLError as exc:
-            return _json({"error": f"upstream unavailable ({getattr(exc, 'reason', exc)})"}, started, status_code=200)
+            return _json({"error": "upstream unavailable", "status": exc.code}, started, status_code=200)
+        except URLError:
+            return _json({"error": "upstream unavailable"}, started, status_code=200)
         except _BusyError:
             raise
-        except Exception as exc:
-            return _json({"error": str(exc)}, started, status_code=502)
+        except Exception:
+            return _json({"error": "internal error"}, started, status_code=502)
         return _json(data, started)
 
     if parts and parts[0] == "wiki":
@@ -484,16 +508,16 @@ async def read_root(
         src = link or "https://en.wikipedia.org/wiki/Main_Page"
         try:
             data = await _run_blocking(wiki.scrape, src, term, limit, offset)
-        except ValueError as exc:
-            return _json({"error": str(exc)}, started, status_code=400)
+        except ValueError:
+            return _json({"error": "bad request"}, started, status_code=400)
         except HTTPError as exc:
-            return _json({"error": f"upstream unavailable ({exc.code})", "status": exc.code}, started, status_code=200)
-        except URLError as exc:
-            return _json({"error": f"upstream unavailable ({getattr(exc, 'reason', exc)})"}, started, status_code=200)
+            return _json({"error": "upstream unavailable", "status": exc.code}, started, status_code=200)
+        except URLError:
+            return _json({"error": "upstream unavailable"}, started, status_code=200)
         except _BusyError:
             raise
-        except Exception as exc:
-            return _json({"error": str(exc)}, started, status_code=502)
+        except Exception:
+            return _json({"error": "internal error"}, started, status_code=502)
         return _json(data, started)
 
     if parts and parts[0] == "espn":
@@ -510,16 +534,16 @@ async def read_root(
             topic = topic or parts[1]
         try:
             data = await _run_blocking(espn.scrape, src, term, limit, offset, topic)
-        except ValueError as exc:
-            return _json({"error": str(exc)}, started, status_code=400)
+        except ValueError:
+            return _json({"error": "bad request"}, started, status_code=400)
         except HTTPError as exc:
-            return _json({"error": f"upstream unavailable ({exc.code})", "status": exc.code}, started, status_code=200)
-        except URLError as exc:
-            return _json({"error": f"upstream unavailable ({getattr(exc, 'reason', exc)})"}, started, status_code=200)
+            return _json({"error": "upstream unavailable", "status": exc.code}, started, status_code=200)
+        except URLError:
+            return _json({"error": "upstream unavailable"}, started, status_code=200)
         except _BusyError:
             raise
-        except Exception as exc:
-            return _json({"error": str(exc)}, started, status_code=502)
+        except Exception:
+            return _json({"error": "internal error"}, started, status_code=502)
         return _json(data, started)
 
     if parts and parts[0] == "aljazeera":
@@ -532,16 +556,16 @@ async def read_root(
         src = link or "https://www.aljazeera.com/"
         try:
             data = await _run_blocking(aljazeera.scrape, src, term, limit, offset, topic)
-        except ValueError as exc:
-            return _json({"error": str(exc)}, started, status_code=400)
+        except ValueError:
+            return _json({"error": "bad request"}, started, status_code=400)
         except HTTPError as exc:
-            return _json({"error": f"upstream unavailable ({exc.code})", "status": exc.code}, started, status_code=200)
-        except URLError as exc:
-            return _json({"error": f"upstream unavailable ({getattr(exc, 'reason', exc)})"}, started, status_code=200)
+            return _json({"error": "upstream unavailable", "status": exc.code}, started, status_code=200)
+        except URLError:
+            return _json({"error": "upstream unavailable"}, started, status_code=200)
         except _BusyError:
             raise
-        except Exception as exc:
-            return _json({"error": str(exc)}, started, status_code=502)
+        except Exception:
+            return _json({"error": "internal error"}, started, status_code=502)
         return _json(data, started)
 
     if parts and parts[0] == "dw":
@@ -554,16 +578,16 @@ async def read_root(
         src = link or "https://www.dw.com/en/"
         try:
             data = await _run_blocking(dw.scrape, src, term, limit, offset, topic)
-        except ValueError as exc:
-            return _json({"error": str(exc)}, started, status_code=400)
+        except ValueError:
+            return _json({"error": "bad request"}, started, status_code=400)
         except HTTPError as exc:
-            return _json({"error": f"upstream unavailable ({exc.code})", "status": exc.code}, started, status_code=200)
-        except URLError as exc:
-            return _json({"error": f"upstream unavailable ({getattr(exc, 'reason', exc)})"}, started, status_code=200)
+            return _json({"error": "upstream unavailable", "status": exc.code}, started, status_code=200)
+        except URLError:
+            return _json({"error": "upstream unavailable"}, started, status_code=200)
         except _BusyError:
             raise
-        except Exception as exc:
-            return _json({"error": str(exc)}, started, status_code=502)
+        except Exception:
+            return _json({"error": "internal error"}, started, status_code=502)
         return _json(data, started)
 
     if parts and parts[0] == "guardian":
@@ -576,16 +600,16 @@ async def read_root(
         src = link or "https://www.theguardian.com/"
         try:
             data = await _run_blocking(guardian.scrape, src, term, limit, offset, topic)
-        except ValueError as exc:
-            return _json({"error": str(exc)}, started, status_code=400)
+        except ValueError:
+            return _json({"error": "bad request"}, started, status_code=400)
         except HTTPError as exc:
-            return _json({"error": f"upstream unavailable ({exc.code})", "status": exc.code}, started, status_code=200)
-        except URLError as exc:
-            return _json({"error": f"upstream unavailable ({getattr(exc, 'reason', exc)})"}, started, status_code=200)
+            return _json({"error": "upstream unavailable", "status": exc.code}, started, status_code=200)
+        except URLError:
+            return _json({"error": "upstream unavailable"}, started, status_code=200)
         except _BusyError:
             raise
-        except Exception as exc:
-            return _json({"error": str(exc)}, started, status_code=502)
+        except Exception:
+            return _json({"error": "internal error"}, started, status_code=502)
         return _json(data, started)
 
     if parts and parts[0] == "cbr":
@@ -598,16 +622,16 @@ async def read_root(
         src = link or "https://www.cbr.com/"
         try:
             data = await _run_blocking(cbr.scrape, src, term, limit, offset, topic)
-        except ValueError as exc:
-            return _json({"error": str(exc)}, started, status_code=400)
+        except ValueError:
+            return _json({"error": "bad request"}, started, status_code=400)
         except HTTPError as exc:
-            return _json({"error": f"upstream unavailable ({exc.code})", "status": exc.code}, started, status_code=200)
-        except URLError as exc:
-            return _json({"error": f"upstream unavailable ({getattr(exc, 'reason', exc)})"}, started, status_code=200)
+            return _json({"error": "upstream unavailable", "status": exc.code}, started, status_code=200)
+        except URLError:
+            return _json({"error": "upstream unavailable"}, started, status_code=200)
         except _BusyError:
             raise
-        except Exception as exc:
-            return _json({"error": str(exc)}, started, status_code=502)
+        except Exception:
+            return _json({"error": "internal error"}, started, status_code=502)
         return _json(data, started)
 
     if parts and parts[0] == "gamerant":
@@ -620,16 +644,16 @@ async def read_root(
         src = link or "https://gamerant.com/"
         try:
             data = await _run_blocking(gamerant.scrape, src, term, limit, offset, topic)
-        except ValueError as exc:
-            return _json({"error": str(exc)}, started, status_code=400)
+        except ValueError:
+            return _json({"error": "bad request"}, started, status_code=400)
         except HTTPError as exc:
-            return _json({"error": f"upstream unavailable ({exc.code})", "status": exc.code}, started, status_code=200)
-        except URLError as exc:
-            return _json({"error": f"upstream unavailable ({getattr(exc, 'reason', exc)})"}, started, status_code=200)
+            return _json({"error": "upstream unavailable", "status": exc.code}, started, status_code=200)
+        except URLError:
+            return _json({"error": "upstream unavailable"}, started, status_code=200)
         except _BusyError:
             raise
-        except Exception as exc:
-            return _json({"error": str(exc)}, started, status_code=502)
+        except Exception:
+            return _json({"error": "internal error"}, started, status_code=502)
         return _json(data, started)
 
     if parts and parts[0] == "nme":
@@ -642,16 +666,16 @@ async def read_root(
         src = link or "https://www.nme.com/"
         try:
             data = await _run_blocking(nme.scrape, src, term, limit, offset, topic)
-        except ValueError as exc:
-            return _json({"error": str(exc)}, started, status_code=400)
+        except ValueError:
+            return _json({"error": "bad request"}, started, status_code=400)
         except HTTPError as exc:
-            return _json({"error": f"upstream unavailable ({exc.code})", "status": exc.code}, started, status_code=200)
-        except URLError as exc:
-            return _json({"error": f"upstream unavailable ({getattr(exc, 'reason', exc)})"}, started, status_code=200)
+            return _json({"error": "upstream unavailable", "status": exc.code}, started, status_code=200)
+        except URLError:
+            return _json({"error": "upstream unavailable"}, started, status_code=200)
         except _BusyError:
             raise
-        except Exception as exc:
-            return _json({"error": str(exc)}, started, status_code=502)
+        except Exception:
+            return _json({"error": "internal error"}, started, status_code=502)
         return _json(data, started)
 
     if parts and parts[0] == "ign":
@@ -664,16 +688,16 @@ async def read_root(
         src = link or "https://www.ign.com/"
         try:
             data = await _run_blocking(ign.scrape, src, term, limit, offset, topic)
-        except ValueError as exc:
-            return _json({"error": str(exc)}, started, status_code=400)
+        except ValueError:
+            return _json({"error": "bad request"}, started, status_code=400)
         except HTTPError as exc:
-            return _json({"error": f"upstream unavailable ({exc.code})", "status": exc.code}, started, status_code=200)
-        except URLError as exc:
-            return _json({"error": f"upstream unavailable ({getattr(exc, 'reason', exc)})"}, started, status_code=200)
+            return _json({"error": "upstream unavailable", "status": exc.code}, started, status_code=200)
+        except URLError:
+            return _json({"error": "upstream unavailable"}, started, status_code=200)
         except _BusyError:
             raise
-        except Exception as exc:
-            return _json({"error": str(exc)}, started, status_code=502)
+        except Exception:
+            return _json({"error": "internal error"}, started, status_code=502)
         return _json(data, started)
 
     if parts and parts[0] == "telegram":
@@ -681,16 +705,16 @@ async def read_root(
         src = link or "https://telegram.org/blog"
         try:
             data = await _run_blocking(telegram.scrape, src, term, limit, offset)
-        except ValueError as exc:
-            return _json({"error": str(exc)}, started, status_code=400)
+        except ValueError:
+            return _json({"error": "bad request"}, started, status_code=400)
         except HTTPError as exc:
-            return _json({"error": f"upstream unavailable ({exc.code})", "status": exc.code}, started, status_code=200)
-        except URLError as exc:
-            return _json({"error": f"upstream unavailable ({getattr(exc, 'reason', exc)})"}, started, status_code=200)
+            return _json({"error": "upstream unavailable", "status": exc.code}, started, status_code=200)
+        except URLError:
+            return _json({"error": "upstream unavailable"}, started, status_code=200)
         except _BusyError:
             raise
-        except Exception as exc:
-            return _json({"error": str(exc)}, started, status_code=502)
+        except Exception:
+            return _json({"error": "internal error"}, started, status_code=502)
         return _json(data, started)
 
     if parts and parts[0] == "deepmind":
@@ -698,16 +722,16 @@ async def read_root(
         src = link or "https://deepmind.google/blog/"
         try:
             data = await _run_blocking(deepmind.scrape, src, term, limit, offset)
-        except ValueError as exc:
-            return _json({"error": str(exc)}, started, status_code=400)
+        except ValueError:
+            return _json({"error": "bad request"}, started, status_code=400)
         except HTTPError as exc:
-            return _json({"error": f"upstream unavailable ({exc.code})", "status": exc.code}, started, status_code=200)
-        except URLError as exc:
-            return _json({"error": f"upstream unavailable ({getattr(exc, 'reason', exc)})"}, started, status_code=200)
+            return _json({"error": "upstream unavailable", "status": exc.code}, started, status_code=200)
+        except URLError:
+            return _json({"error": "upstream unavailable"}, started, status_code=200)
         except _BusyError:
             raise
-        except Exception as exc:
-            return _json({"error": str(exc)}, started, status_code=502)
+        except Exception:
+            return _json({"error": "internal error"}, started, status_code=502)
         return _json(data, started)
 
     if parts and parts[0] == "openai":
@@ -715,16 +739,16 @@ async def read_root(
         src = link or "https://openai.com/news/"
         try:
             data = await _run_blocking(openai_news.scrape, src, term, limit, offset)
-        except ValueError as exc:
-            return _json({"error": str(exc)}, started, status_code=400)
+        except ValueError:
+            return _json({"error": "bad request"}, started, status_code=400)
         except HTTPError as exc:
-            return _json({"error": f"upstream unavailable ({exc.code})", "status": exc.code}, started, status_code=200)
-        except URLError as exc:
-            return _json({"error": f"upstream unavailable ({getattr(exc, 'reason', exc)})"}, started, status_code=200)
+            return _json({"error": "upstream unavailable", "status": exc.code}, started, status_code=200)
+        except URLError:
+            return _json({"error": "upstream unavailable"}, started, status_code=200)
         except _BusyError:
             raise
-        except Exception as exc:
-            return _json({"error": str(exc)}, started, status_code=502)
+        except Exception:
+            return _json({"error": "internal error"}, started, status_code=502)
         return _json(data, started)
 
     if parts and parts[0] == "techcrunch":
@@ -732,16 +756,16 @@ async def read_root(
         src = link or "https://techcrunch.com/"
         try:
             data = await _run_blocking(techcrunch.scrape, src, term, limit, offset)
-        except ValueError as exc:
-            return _json({"error": str(exc)}, started, status_code=400)
+        except ValueError:
+            return _json({"error": "bad request"}, started, status_code=400)
         except HTTPError as exc:
-            return _json({"error": f"upstream unavailable ({exc.code})", "status": exc.code}, started, status_code=200)
-        except URLError as exc:
-            return _json({"error": f"upstream unavailable ({getattr(exc, 'reason', exc)})"}, started, status_code=200)
+            return _json({"error": "upstream unavailable", "status": exc.code}, started, status_code=200)
+        except URLError:
+            return _json({"error": "upstream unavailable"}, started, status_code=200)
         except _BusyError:
             raise
-        except Exception as exc:
-            return _json({"error": str(exc)}, started, status_code=502)
+        except Exception:
+            return _json({"error": "internal error"}, started, status_code=502)
         return _json(data, started)
 
     if parts and parts[0] == "ann":
@@ -754,16 +778,16 @@ async def read_root(
         src = link or "https://www.animenewsnetwork.com/"
         try:
             data = await _run_blocking(ann.scrape, src, term, limit, offset, topic)
-        except ValueError as exc:
-            return _json({"error": str(exc)}, started, status_code=400)
+        except ValueError:
+            return _json({"error": "bad request"}, started, status_code=400)
         except HTTPError as exc:
-            return _json({"error": f"upstream unavailable ({exc.code})", "status": exc.code}, started, status_code=200)
-        except URLError as exc:
-            return _json({"error": f"upstream unavailable ({getattr(exc, 'reason', exc)})"}, started, status_code=200)
+            return _json({"error": "upstream unavailable", "status": exc.code}, started, status_code=200)
+        except URLError:
+            return _json({"error": "upstream unavailable"}, started, status_code=200)
         except _BusyError:
             raise
-        except Exception as exc:
-            return _json({"error": str(exc)}, started, status_code=502)
+        except Exception:
+            return _json({"error": "internal error"}, started, status_code=502)
         return _json(data, started)
 
     if parts and parts[0] == "animecorner":
@@ -776,16 +800,16 @@ async def read_root(
         src = link or "https://animecorner.me/"
         try:
             data = await _run_blocking(animecorner.scrape, src, term, limit, offset, topic)
-        except ValueError as exc:
-            return _json({"error": str(exc)}, started, status_code=400)
+        except ValueError:
+            return _json({"error": "bad request"}, started, status_code=400)
         except HTTPError as exc:
-            return _json({"error": f"upstream unavailable ({exc.code})", "status": exc.code}, started, status_code=200)
-        except URLError as exc:
-            return _json({"error": f"upstream unavailable ({getattr(exc, 'reason', exc)})"}, started, status_code=200)
+            return _json({"error": "upstream unavailable", "status": exc.code}, started, status_code=200)
+        except URLError:
+            return _json({"error": "upstream unavailable"}, started, status_code=200)
         except _BusyError:
             raise
-        except Exception as exc:
-            return _json({"error": str(exc)}, started, status_code=502)
+        except Exception:
+            return _json({"error": "internal error"}, started, status_code=502)
         return _json(data, started)
 
     if parts and parts[0] == "comicbook":
@@ -798,16 +822,16 @@ async def read_root(
         src = link or "https://comicbook.com/"
         try:
             data = await _run_blocking(comicbook.scrape, src, term, limit, offset, topic)
-        except ValueError as exc:
-            return _json({"error": str(exc)}, started, status_code=400)
+        except ValueError:
+            return _json({"error": "bad request"}, started, status_code=400)
         except HTTPError as exc:
-            return _json({"error": f"upstream unavailable ({exc.code})", "status": exc.code}, started, status_code=200)
-        except URLError as exc:
-            return _json({"error": f"upstream unavailable ({getattr(exc, 'reason', exc)})"}, started, status_code=200)
+            return _json({"error": "upstream unavailable", "status": exc.code}, started, status_code=200)
+        except URLError:
+            return _json({"error": "upstream unavailable"}, started, status_code=200)
         except _BusyError:
             raise
-        except Exception as exc:
-            return _json({"error": str(exc)}, started, status_code=502)
+        except Exception:
+            return _json({"error": "internal error"}, started, status_code=502)
         return _json(data, started)
 
     if parts and parts[0] == "collider":
@@ -820,16 +844,16 @@ async def read_root(
         src = link or "https://collider.com/"
         try:
             data = await _run_blocking(collider.scrape, src, term, limit, offset, topic)
-        except ValueError as exc:
-            return _json({"error": str(exc)}, started, status_code=400)
+        except ValueError:
+            return _json({"error": "bad request"}, started, status_code=400)
         except HTTPError as exc:
-            return _json({"error": f"upstream unavailable ({exc.code})", "status": exc.code}, started, status_code=200)
-        except URLError as exc:
-            return _json({"error": f"upstream unavailable ({getattr(exc, 'reason', exc)})"}, started, status_code=200)
+            return _json({"error": "upstream unavailable", "status": exc.code}, started, status_code=200)
+        except URLError:
+            return _json({"error": "upstream unavailable"}, started, status_code=200)
         except _BusyError:
             raise
-        except Exception as exc:
-            return _json({"error": str(exc)}, started, status_code=502)
+        except Exception:
+            return _json({"error": "internal error"}, started, status_code=502)
         return _json(data, started)
 
     if parts and parts[0] == "screenrant":
@@ -842,16 +866,16 @@ async def read_root(
         src = link or "https://screenrant.com/"
         try:
             data = await _run_blocking(screenrant.scrape, src, term, limit, offset, topic)
-        except ValueError as exc:
-            return _json({"error": str(exc)}, started, status_code=400)
+        except ValueError:
+            return _json({"error": "bad request"}, started, status_code=400)
         except HTTPError as exc:
-            return _json({"error": f"upstream unavailable ({exc.code})", "status": exc.code}, started, status_code=200)
-        except URLError as exc:
-            return _json({"error": f"upstream unavailable ({getattr(exc, 'reason', exc)})"}, started, status_code=200)
+            return _json({"error": "upstream unavailable", "status": exc.code}, started, status_code=200)
+        except URLError:
+            return _json({"error": "upstream unavailable"}, started, status_code=200)
         except _BusyError:
             raise
-        except Exception as exc:
-            return _json({"error": str(exc)}, started, status_code=502)
+        except Exception:
+            return _json({"error": "internal error"}, started, status_code=502)
         return _json(data, started)
 
     if parts and parts[0] == "weather":
@@ -860,16 +884,16 @@ async def read_root(
             term = parts[1]
         try:
             data = await _run_blocking(weather.scrape, link, term, limit, offset)
-        except ValueError as exc:
-            return _json({"error": str(exc)}, started, status_code=400)
+        except ValueError:
+            return _json({"error": "bad request"}, started, status_code=400)
         except HTTPError as exc:
-            return _json({"error": f"upstream unavailable ({exc.code})", "status": exc.code}, started, status_code=200)
-        except URLError as exc:
-            return _json({"error": f"upstream unavailable ({getattr(exc, 'reason', exc)})"}, started, status_code=200)
+            return _json({"error": "upstream unavailable", "status": exc.code}, started, status_code=200)
+        except URLError:
+            return _json({"error": "upstream unavailable"}, started, status_code=200)
         except _BusyError:
             raise
-        except Exception as exc:
-            return _json({"error": str(exc)}, started, status_code=502)
+        except Exception:
+            return _json({"error": "internal error"}, started, status_code=502)
         return _json(data, started)
 
     if path == "search" or path.startswith("search="):
@@ -879,16 +903,16 @@ async def read_root(
             return _json({"error": "bad request"}, started, status_code=400)
         try:
             data = await _run_blocking(find.search, term, limit, offset)
-        except ValueError as exc:
-            return _json({"error": str(exc)}, started, status_code=400)
+        except ValueError:
+            return _json({"error": "bad request"}, started, status_code=400)
         except HTTPError as exc:
-            return _json({"error": f"upstream unavailable ({exc.code})", "status": exc.code}, started, status_code=200)
-        except URLError as exc:
-            return _json({"error": f"upstream unavailable ({getattr(exc, 'reason', exc)})"}, started, status_code=200)
+            return _json({"error": "upstream unavailable", "status": exc.code}, started, status_code=200)
+        except URLError:
+            return _json({"error": "upstream unavailable"}, started, status_code=200)
         except _BusyError:
             raise
-        except Exception as exc:
-            return _json({"error": str(exc)}, started, status_code=502)
+        except Exception:
+            return _json({"error": "internal error"}, started, status_code=502)
         return _json(data, started)
 
     if path == "link" or path.startswith("link="):
@@ -911,16 +935,16 @@ async def read_root(
             return _json({"error": "bad request"}, started, status_code=400)
         try:
             data = await _run_blocking(find.link, url)
-        except ValueError as exc:
-            return _json({"error": str(exc)}, started, status_code=400)
+        except ValueError:
+            return _json({"error": "bad request"}, started, status_code=400)
         except HTTPError as exc:
-            return _json({"error": f"upstream unavailable ({exc.code})", "status": exc.code}, started, status_code=200)
-        except URLError as exc:
-            return _json({"error": f"upstream unavailable ({getattr(exc, 'reason', exc)})"}, started, status_code=200)
+            return _json({"error": "upstream unavailable", "status": exc.code}, started, status_code=200)
+        except URLError:
+            return _json({"error": "upstream unavailable"}, started, status_code=200)
         except _BusyError:
             raise
-        except Exception as exc:
-            return _json({"error": str(exc)}, started, status_code=502)
+        except Exception:
+            return _json({"error": "internal error"}, started, status_code=502)
         return _json(data, started)
 
     return _json({"error": "Not found"}, started, status_code=404)

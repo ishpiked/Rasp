@@ -137,6 +137,37 @@ def test_numeric_bounds():
         main.find.search = orig
 
 
+def test_endpoint_specific_length_limits():
+    reset_limits()
+    def fake_search(term, limit, offset):
+        return {"query": term, "limit": limit, "offset": offset, "count": 0, "sources": [], "items": []}
+    def fake_link(url):
+        return {"url": url, "title": "ok", "items": []}
+    orig_s = main.find.search
+    orig_l = main.find.link
+    main.find.search = fake_search
+    main.find.link = fake_link
+    try:
+        c = make_client()
+        # search query allows >256 but <=500
+        q300 = "a" * 300
+        r = c.get("/search=" + q300, headers=auth())
+        assert r.status_code == 200
+        # query over 500 rejected
+        r = c.get("/search=" + ("a" * 501), headers=auth())
+        assert r.status_code == 400
+        # link allows >256 but <=2048
+        long_link = "https://example.com/" + ("b" * 300)
+        r = c.get("/link", params={"link": long_link}, headers=auth())
+        assert r.status_code == 200
+        # link over 2048 rejected
+        r = c.get("/link", params={"link": "https://example.com/" + ("b" * 2100)}, headers=auth())
+        assert r.status_code == 400
+    finally:
+        main.find.search = orig_s
+        main.find.link = orig_l
+
+
 def test_unknown_source_404_and_existing_routes_preserved():
     reset_limits()
     c = make_client()
@@ -205,6 +236,75 @@ def test_fuzz_malformed_inputs_rejected_before_work():
         main._run_blocking = orig
 
 
+def test_no_sensitive_leakage_on_exceptions():
+    reset_limits()
+    sensitive = "SECRET_TOKEN=abc123 /home/unkno/.env 10.0.0.5 169.254.169.254 Traceback"
+    def boom(*a, **k):
+        raise RuntimeError(sensitive)
+    orig = main.find.search
+    main.find.search = boom
+    try:
+        c = make_client()
+        r = c.get("/search=trigger", headers=auth())
+        assert r.status_code == 502
+        body = r.text
+        assert "SECRET_TOKEN" not in body
+        assert "/home/unkno" not in body
+        assert "10.0.0.5" not in body
+        assert "169.254.169.254" not in body
+        assert "Traceback" not in body
+        assert body == main.BLOCKED_TEXT
+    finally:
+        main.find.search = orig
+
+
+def test_upstream_failure_sanitized():
+    reset_limits()
+    from urllib.error import URLError, HTTPError
+    cases = [
+        URLError("tcp connect to 10.0.0.1:8080 failed /etc/passwd"),
+        HTTPError("http://internal.local/x", 503, "secret-backend", hdrs=None, fp=None),
+    ]
+    orig = main.find.search
+    try:
+        c = make_client()
+        for exc in cases:
+            def boom(*a, _exc=exc, **k):
+                raise _exc
+            main.find.search = boom
+            r = c.get("/search=trigger", headers=auth())
+            assert r.status_code == 200
+            body = r.text
+            assert "10.0.0.1" not in body
+            assert "internal.local" not in body
+            assert "secret" not in body.lower() or body == main.BLOCKED_TEXT
+            assert "Traceback" not in body
+            assert body == main.BLOCKED_TEXT
+    finally:
+        main.find.search = orig
+
+
+def test_unexpected_handler_exception_sanitized():
+    reset_limits()
+    # Force an unexpected exception from inside handler path
+    orig = main._client_ip
+    def boom(request):
+        raise RuntimeError("env RASP_API_KEY=leak /srv/app")
+    main._client_ip = boom
+    try:
+        c = make_client()
+        r = c.get("/search=ok", headers=auth())
+        assert r.status_code == 500
+        body = r.text
+        assert "RASP_API_KEY" not in body
+        assert "/srv/app" not in body
+        assert "Traceback" not in body
+        assert body == main.BLOCKED_TEXT
+        assert r.headers.get("cache-control") == "private, no-store"
+    finally:
+        main._client_ip = orig
+
+
 def main_test():
     tests = [
         test_valid_search_unicode,
@@ -212,9 +312,13 @@ def main_test():
         test_rejects_oversized_and_malformed_before_work,
         test_rejects_control_chars_and_bad_encoding,
         test_numeric_bounds,
+        test_endpoint_specific_length_limits,
         test_unknown_source_404_and_existing_routes_preserved,
         test_embedded_path_params_validated,
         test_fuzz_malformed_inputs_rejected_before_work,
+        test_no_sensitive_leakage_on_exceptions,
+        test_upstream_failure_sanitized,
+        test_unexpected_handler_exception_sanitized,
     ]
     failed = 0
     for t in tests:

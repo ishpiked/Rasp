@@ -1,6 +1,7 @@
 import io
 import os
 import socket
+import ssl
 import sys
 import unittest
 from unittest import mock
@@ -162,15 +163,19 @@ class FetchTests(unittest.TestCase):
         fake_infos = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 443))]
         conn = FakeConn("93.184.216.34", 443, hostname="example.com")
         conn._response = FakeResponse(200, {"content-type": "text/plain"}, b"hello")
-        ctx = object()
         with mock.patch("guard.socket.getaddrinfo", return_value=fake_infos) as dns, \
-             mock.patch("guard._HTTPSConn", return_value=conn) as https_conn, \
-             mock.patch("guard.ssl.create_default_context", return_value=ctx):
+             mock.patch("guard._HTTPSConn", return_value=conn) as https_conn:
             resp = guard.fetch("https://example.com/path", headers={"User-Agent": "x"}, allow_any_public_host=True)
         self.assertEqual(resp.status, 200)
         self.assertEqual(resp.read(), b"hello")
         dns.assert_called_once()
-        https_conn.assert_called_once_with("93.184.216.34", 443, "example.com", ctx, mock.ANY)
+        https_conn.assert_called_once()
+        args = https_conn.call_args.args
+        self.assertEqual(args[0], "93.184.216.34")  # validated destination IP
+        self.assertEqual(args[1], 443)
+        self.assertEqual(args[2], "example.com")    # SNI hostname
+        self.assertIsInstance(args[3], ssl.SSLContext)  # reused TLS context
+        self.assertGreater(float(args[4]), 0)        # deadline-bounded timeout
         self.assertEqual(conn.ip, "93.184.216.34")
         self.assertEqual(conn.hostname, "example.com")
         method, path, body, headers = conn.requests[0]
@@ -272,6 +277,22 @@ class FetchTests(unittest.TestCase):
     def test_no_proxy_handlers_used(self):
         self.assertFalse(hasattr(guard, "build_opener"))
         self.assertFalse(hasattr(guard, "ProxyHandler"))
+
+
+class CacheLimitTests(unittest.TestCase):
+    def test_cache_put_bounds_entries_and_bytes(self):
+        cache = {}
+        for i in range(10):
+            guard.cache_put(cache, f"k{i}", "x" * 200, max_items=5, max_bytes=10_000)
+        self.assertLessEqual(len(cache), 5)
+
+        cache2 = {}
+        for i in range(5):
+            guard.cache_put(cache2, f"k{i}", "y" * 500, max_items=10, max_bytes=900)
+        # byte cap should evict old entries
+        total = sum(len(str(v)) for v in cache2.values())
+        self.assertLessEqual(len(cache2), 5)
+        self.assertLessEqual(total, 3000)
 
 
 class AdapterCoverageTests(unittest.TestCase):

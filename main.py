@@ -51,12 +51,15 @@ BLOCKED_TEXT = "eeh hee cheeky boy"
 STARTED_AT = time.time()
 NO_STORE = {"Cache-Control": "private, no-store"}
 
-# Shared bounded executor (no per-request pools).
-EXECUTOR = ThreadPoolExecutor(max_workers=8, thread_name_prefix="rasp")
-MAX_INFLIGHT = 8
+# Shared bounded executor (no per-request pools) and explicit admission control.
+MAX_WORKERS = 8
+MAX_PENDING = 32
 MAX_QUEUE_WAIT_S = 0.5
-_inflight = None
-_inflight_lock = threading.Lock()
+EXECUTOR = ThreadPoolExecutor(max_workers=MAX_WORKERS, thread_name_prefix="rasp")
+_slots = None
+_slots_lock = threading.Lock()
+_pending = 0
+_pending_lock = threading.Lock()
 
 # Lightweight per-IP rate limit (best-effort per process).
 RATE_LIMIT = 120
@@ -69,13 +72,13 @@ class _BusyError(Exception):
     pass
 
 
-def _get_inflight():
-    global _inflight
-    if _inflight is None:
-        with _inflight_lock:
-            if _inflight is None:
-                _inflight = asyncio.Semaphore(MAX_INFLIGHT)
-    return _inflight
+def _get_slots():
+    global _slots
+    if _slots is None:
+        with _slots_lock:
+            if _slots is None:
+                _slots = asyncio.Semaphore(MAX_WORKERS)
+    return _slots
 
 
 def _client_ip(request: Request) -> str:
@@ -110,16 +113,44 @@ def _allow_request(ip: str) -> bool:
 
 
 async def _run_blocking(fn, *args):
-    sem = _get_inflight()
+    global _pending
+    with _pending_lock:
+        if _pending >= MAX_PENDING:
+            raise _BusyError()
+        _pending += 1
+    sem = _get_slots()
+    acquired = False
     try:
         await asyncio.wait_for(sem.acquire(), timeout=MAX_QUEUE_WAIT_S)
-    except Exception:
+        acquired = True
+    except asyncio.TimeoutError:
+        with _pending_lock:
+            _pending -= 1
         raise _BusyError()
+    except BaseException:
+        with _pending_lock:
+            _pending -= 1
+        raise
+    with _pending_lock:
+        _pending -= 1
+
+    loop = asyncio.get_running_loop()
+    fut = loop.run_in_executor(EXECUTOR, fn, *args)
+
+    def _release(_fut=None):
+        try:
+            sem.release()
+        except Exception:
+            pass
+
     try:
-        loop = asyncio.get_running_loop()
-        return await loop.run_in_executor(EXECUTOR, fn, *args)
+        return await asyncio.shield(fut)
     finally:
-        sem.release()
+        # If request was cancelled, keep capacity reserved until the worker finishes.
+        if fut.done():
+            _release()
+        else:
+            fut.add_done_callback(_release)
 
 
 def _json(content, started, status_code=200, headers=None):

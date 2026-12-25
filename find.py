@@ -1,8 +1,10 @@
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from html.parser import HTMLParser
 import re
+import threading
+import time
 from urllib.parse import urlparse
 
 import guard
@@ -396,7 +398,11 @@ def _score_item(item, query, now, position):
 
 
 SEARCH_BUDGET_S = 2.5
-_SEARCH_EXECUTOR = ThreadPoolExecutor(max_workers=6, thread_name_prefix="rasp-search")
+_SEARCH_WORKERS = 6
+_SEARCH_EXECUTOR = ThreadPoolExecutor(max_workers=_SEARCH_WORKERS, thread_name_prefix="rasp-search")
+_SEARCH_INFLIGHT = {}
+_SEARCH_INFLIGHT_LOCK = threading.Lock()
+_SEARCH_INFLIGHT_MAX = 64
 
 
 def _espn_search(q, per, offset):
@@ -492,7 +498,7 @@ SEARCH_SOURCES = [
 ]
 
 
-def search(query, limit=10, offset=0):
+def _search_run(query, limit=10, offset=0):
     q = " ".join((query or "").split())
     try:
         limit = max(1, min(int(limit), 20))
@@ -514,21 +520,40 @@ def search(query, limit=10, offset=0):
             return (name, [])
 
     results = {}
-    futs = { _SEARCH_EXECUTOR.submit(_run, name, fn): name for name, fn in SEARCH_SOURCES }
-    try:
-        for f in as_completed(futs, timeout=SEARCH_BUDGET_S):
-            try:
-                name, items_list = f.result()
-            except Exception:
+    pending = list(SEARCH_SOURCES)
+    futs = {}
+    deadline = time.monotonic() + SEARCH_BUDGET_S
+
+    def _submit_next():
+        if not pending:
+            return
+        name, fn = pending.pop(0)
+        futs[_SEARCH_EXECUTOR.submit(_run, name, fn)] = name
+
+    for _ in range(min(_SEARCH_WORKERS, len(pending))):
+        _submit_next()
+
+    while futs:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        done, _ = wait(set(futs.keys()), timeout=remaining, return_when=FIRST_COMPLETED)
+        if not done:
+            break
+        for f in done:
+            name = futs.pop(f, None)
+            if name is None:
                 continue
+            try:
+                _name, items_list = f.result()
+            except Exception:
+                items_list = []
             results[name] = items_list
-    except Exception:
-        # Budget exceeded: keep sources that finished, drop stalled ones.
-        pass
-    finally:
-        for f in futs:
-            if not f.done():
-                f.cancel()
+            if time.monotonic() < deadline:
+                _submit_next()
+    # Budget exceeded/cancelled: drop unfinished work (running tasks still bounded by source/guard timeouts).
+    for f in futs:
+        f.cancel()
 
 
     now = datetime.now(timezone.utc)
@@ -585,6 +610,61 @@ def search(query, limit=10, offset=0):
         "sources": [name for name in order if any(it.get("source") == name for it in items)],
         "items": items,
     }
+
+
+def search(query, limit=10, offset=0):
+    q = (query or "").strip()
+    try:
+        limit = max(1, min(100, int(limit)))
+    except Exception:
+        limit = 10
+    try:
+        offset = max(0, int(offset))
+    except Exception:
+        offset = 0
+    key = (q.lower(), limit, offset)
+    with _SEARCH_INFLIGHT_LOCK:
+        existing = _SEARCH_INFLIGHT.get(key)
+        if existing is not None:
+            ev, slot = existing
+            slot["waiters"] = slot.get("waiters", 0) + 1
+            leader = False
+        elif len(_SEARCH_INFLIGHT) >= _SEARCH_INFLIGHT_MAX:
+            existing = None
+            leader = True
+            ev = slot = None
+        else:
+            ev = threading.Event()
+            slot = {"event": ev, "waiters": 0, "result": None, "err": None}
+            _SEARCH_INFLIGHT[key] = (ev, slot)
+            existing = (ev, slot)
+            leader = True
+    if not leader:
+        ev.wait(timeout=SEARCH_BUDGET_S + 2)
+        with _SEARCH_INFLIGHT_LOCK:
+            slot["waiters"] = max(0, slot.get("waiters", 0) - 1)
+        err = slot.get("err")
+        if err is not None:
+            raise err
+        res = slot.get("result")
+        if isinstance(res, dict):
+            return dict(res)
+        # fallback
+    try:
+        res = _search_run(query, limit, offset)
+        if existing is not None:
+            slot["result"] = res
+        return dict(res) if isinstance(res, dict) else res
+    except Exception as e:
+        if existing is not None:
+            slot["err"] = e
+        raise
+    finally:
+        if existing is not None:
+            ev.set()
+            with _SEARCH_INFLIGHT_LOCK:
+                if slot.get("waiters", 0) <= 0:
+                    _SEARCH_INFLIGHT.pop(key, None)
 
 
 def link(url):

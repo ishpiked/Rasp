@@ -2,12 +2,14 @@ import http.client
 import ipaddress
 import socket
 import ssl
+import threading
 import time
 from urllib.error import HTTPError, URLError
 from urllib.parse import urljoin, urlsplit, urlunsplit
 
 ALLOWED_PORTS = {80, 443}
 MAX_REDIRECTS = 5
+_TLS_CONTEXT = ssl.create_default_context()
 
 
 class UnsafeURLError(ValueError):
@@ -88,12 +90,29 @@ def _is_public_ip(ip_str):
     return True
 
 
-def _resolve_public(host, port):
+def _resolve_public(host, port, deadline=None):
     # Resolve and validate ALL addresses to prevent rebinding/TOCTOU surprises.
-    try:
-        infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
-    except socket.gaierror as exc:
-        raise UnsafeURLError(f"unresolvable host: {host}") from exc
+    remaining = _remaining(deadline) if deadline is not None else 5.0
+    result = {}
+    err = {}
+
+    def _run():
+        try:
+            result["infos"] = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+        except Exception as exc:
+            err["exc"] = exc
+
+    t = threading.Thread(target=_run, daemon=True)
+    t.start()
+    t.join(timeout=max(0.1, min(remaining, 5.0)))
+    if t.is_alive():
+        raise URLError(f"dns deadline exceeded: {host}")
+    if "exc" in err:
+        exc = err["exc"]
+        if isinstance(exc, socket.gaierror):
+            raise UnsafeURLError(f"unresolvable host: {host}") from exc
+        raise URLError(exc) from exc
+    infos = result.get("infos") or []
     if not infos:
         raise UnsafeURLError(f"unresolvable host: {host}")
     ips = []
@@ -222,12 +241,39 @@ def _remaining(deadline):
     return left
 
 
-def cache_put(cache, key, value, max_items=256):
+def _entry_bytes(value):
+    try:
+        import json as _json
+        return len(_json.dumps(value, default=str, ensure_ascii=False).encode("utf-8", "ignore"))
+    except Exception:
+        try:
+            return len(str(value))
+        except Exception:
+            return 0
+
+
+def cache_put(cache, key, value, max_items=256, max_bytes=2000000):
     cache[key] = value
-    if len(cache) > max_items:
-        drop = len(cache) - max_items
-        for old_key in list(cache.keys())[:drop]:
-            cache.pop(old_key, None)
+    while len(cache) > max_items:
+        try:
+            oldest = next(iter(cache))
+        except StopIteration:
+            break
+        cache.pop(oldest, None)
+    if max_bytes and max_bytes > 0 and len(cache) > 1:
+        total = 0
+        keys = list(cache.keys())
+        sizes = {}
+        for k in keys:
+            sizes[k] = _entry_bytes(cache[k])
+            total += sizes[k]
+        for k in keys:
+            if total <= max_bytes or len(cache) <= 1:
+                break
+            if k not in cache:
+                continue
+            total -= sizes.pop(k, 0)
+            cache.pop(k, None)
 
 
 def fetch(url, headers=None, timeout=10, max_bytes=2000000, allowed_hosts=None, allow_any_public_host=False, method="GET", body=None):
@@ -239,7 +285,7 @@ def fetch(url, headers=None, timeout=10, max_bytes=2000000, allowed_hosts=None, 
         normalized, host, port, scheme, path = normalize_url(
             current, allowed_hosts=allowed_hosts, allow_any_public_host=allow_any_public_host
         )
-        ips = _resolve_public(host, port)
+        ips = _resolve_public(host, port, deadline)
         req_headers = {}
         if headers:
             req_headers.update(headers)
@@ -255,8 +301,7 @@ def fetch(url, headers=None, timeout=10, max_bytes=2000000, allowed_hosts=None, 
             conn = None
             try:
                 if scheme == "https":
-                    context = ssl.create_default_context()
-                    conn = _HTTPSConn(ip, port, host, context, remaining)
+                    conn = _HTTPSConn(ip, port, host, _TLS_CONTEXT, remaining)
                 else:
                     conn = _HTTPConn(ip, port, remaining)
                 conn.request(method.upper(), path, body=body, headers=req_headers)

@@ -21,28 +21,22 @@ from fastapi.responses import JSONResponse, PlainTextResponse
 from starlette.exceptions import HTTPException as _StarletteHTTPException
 
 import find
-from sources import (
-    aljazeera,
+from sources.entertainment import (
     ann,
     animecorner,
-    bbc,
     cbr,
     collider,
     comicbook,
-    deepmind,
-    dw,
-    espn,
     gamerant,
-    guardian,
     ign,
     nme,
     screenrant,
-    techcrunch,
-    telegram,
-    weather,
-    wiki,
 )
-from sources import openai as openai_news
+from sources.news import aljazeera, bbc, dw, guardian, telegram
+from sources.reference import weather, wiki
+from sources.sports import espn
+from sources.tech import deepmind, techcrunch
+from sources.tech import openai as openai_news
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 _ROUTES = {"ann", "animecorner", "comicbook", "collider", "screenrant", 

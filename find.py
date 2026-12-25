@@ -8,27 +8,22 @@ import socket
 from urllib.parse import urlparse
 from urllib.request import HTTPRedirectHandler, Request, build_opener, urlopen
 
-from sources import (
-    aljazeera,
+from sources.entertainment import (
     ann,
     animecorner,
-    bbc,
     cbr,
     collider,
     comicbook,
-    deepmind,
-    dw,
-    espn,
     gamerant,
-    guardian,
     ign,
     nme,
     screenrant,
-    techcrunch,
-    telegram,
-    wiki,
 )
-from sources import openai as openai_news
+from sources.news import aljazeera, bbc, dw, guardian, telegram
+from sources.reference import wiki
+from sources.sports import espn
+from sources.tech import deepmind, techcrunch
+from sources.tech import openai as openai_news
 
 
 def _is_bbc(url):

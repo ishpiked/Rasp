@@ -20,27 +20,29 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, PlainTextResponse
 from starlette.exceptions import HTTPException as _StarletteHTTPException
 
-import aljazeera
-import ann
-import animecorner
-import bbc
-import cbr
-import collider
-import comicbook
-import deepmind
-import dw
-import espn
 import find
-import gamerant
-import guardian
-import ign
-import nme
-import openai as openai_news
-import screenrant
-import techcrunch
-import telegram
-import weather
-import wiki
+from sources import (
+    aljazeera,
+    ann,
+    animecorner,
+    bbc,
+    cbr,
+    collider,
+    comicbook,
+    deepmind,
+    dw,
+    espn,
+    gamerant,
+    guardian,
+    ign,
+    nme,
+    screenrant,
+    techcrunch,
+    telegram,
+    weather,
+    wiki,
+)
+from sources import openai as openai_news
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 _ROUTES = {"ann", "animecorner", "comicbook", "collider", "screenrant", 

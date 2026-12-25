@@ -5,14 +5,10 @@ from time import time
 from urllib.parse import urlparse
 import guard
 
-DEFAULT_URL = "https://www.firstpost.com/"
-FEEDS = [
-    "https://www.firstpost.com/commonfeeds/v1/mfp/rss/world.xml",
-    "https://www.firstpost.com/commonfeeds/v1/mfp/rss/india.xml",
-]
+DEFAULT_URL = "https://news.mit.edu/"
+RSS_URL = "https://news.mit.edu/rss/feed"
 TIMEOUT = 10
 CACHE_TTL = 300
-MAX_BYTES = 800000
 HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36", "Accept": "application/rss+xml,application/xml,text/xml,*/*"}
 _CACHE = {}
 _LOCK = Lock()
@@ -22,8 +18,8 @@ def _clean(url):
     url = (url or "").strip() or DEFAULT_URL
     p = urlparse(url)
     host = (p.hostname or "").lower()
-    if p.scheme not in ("http", "https") or not (host == "firstpost.com" or host.endswith(".firstpost.com")):
-        raise ValueError("link must be a firstpost.com URL")
+    if p.scheme not in ("http", "https") or not (host == "mit.edu" or host.endswith(".mit.edu")):
+        raise ValueError("link must be a mit.edu URL")
     return url
 
 
@@ -45,20 +41,8 @@ def _parse_feed(xml):
 
 
 def _rss_items(needle, limit, offset):
-    last_err = None
-    root = None
-    for feed in FEEDS:
-        try:
-            xml = guard.fetch_text(feed, headers=HEADERS, timeout=TIMEOUT, max_bytes=2000000, allowed_hosts={"firstpost.com"})
-            root = _parse_feed(xml)
-            break
-        except Exception as e:
-            last_err = e
-            root = None
-    if root is None:
-        if last_err:
-            raise last_err
-        return []
+    xml = guard.fetch_text(RSS_URL, headers=HEADERS, timeout=TIMEOUT, max_bytes=2000000, allowed_hosts={"mit.edu"})
+    root = _parse_feed(xml)
     items = []
     for item in root.findall('.//item'):
         title = (item.findtext('title') or '').strip()

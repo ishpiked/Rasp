@@ -35,18 +35,19 @@ from sources.entertainment import (
     nme,
     screenrant,
 )
-from sources.news import aljazeera, bbc, dw, guardian, hn, telegram, sciencedaily, phys, nasa, quanta, thehackernews, securityweek, krebs, firstpost, conversation, thehill, newshour, msf, cointelegraph, medicalxpress
-from sources.reference import weather, wiki, fred, worldbank, owid, fed, boe, who, geonames
-from sources.sports import espn, yahoosports
-from sources.tech import deepmind, techcrunch, theverge, theregister, techradar, phoronix, androidauthority, tomshardware
+from sources.news import aljazeera, bbc, dw, guardian, hn, telegram, sciencedaily, phys, nasa, quanta, thehackernews, securityweek, krebs, conversation, thehill, newshour, msf, cointelegraph, medicalxpress, mitnews
+from sources.reference import weather, wiki, worldbank, owid, fed, boe, who, geonames, usgs, arxiv, medlineplus, cisa, wiktionary, gutenberg
+from sources.sports import espn, yahoosports, skysports
+from sources.tech import deepmind, techcrunch, theverge, theregister, techradar, phoronix, androidauthority, tomshardware, bleepingcomputer, arstechnica
 from sources.tech import openai as openai_news
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, debug=False)
 _ROUTES = {"ann", "animecorner", "comicbook", "collider", "screenrant", 
     "bbc", "wiki", "espn", "aljazeera", "dw", "guardian", "cbr", "gamerant",
     "ign", "nme", "telegram", "hn", "sciencedaily", "phys", "nasa", "quanta", "deepmind", "openai", "techcrunch",
-    "thehackernews", "securityweek", "krebs", "firstpost", "conversation", "thehill", "newshour", "msf", "cointelegraph", "medicalxpress",
-    "yahoosports", "fred", "worldbank", "owid", "fed", "boe", "who", "geonames",
+    "thehackernews", "securityweek", "krebs", "conversation", "thehill", "newshour", "msf", "cointelegraph", "medicalxpress",
+    "yahoosports", "worldbank", "owid", "fed", "boe", "who", "geonames",
+    "usgs", "arxiv", "medlineplus", "cisa", "bleepingcomputer", "arstechnica", "mitnews", "skysports", "wiktionary", "gutenberg",
     "theverge", "theregister", "techradar", "phoronix", "androidauthority", "tomshardware", "weather",
     "health", "docs", "redoc", "openapi.json",
 }
@@ -764,28 +765,6 @@ async def read_root(
             return _json({"error": "internal error"}, started, status_code=502)
         return _json(data, started)
 
-    if parts and parts[0] == "firstpost":
-        term = search or query
-        topic = filter
-        if len(parts) >= 3 and parts[1] == "search":
-            topic = topic or parts[2]
-        elif len(parts) == 2 and parts[1] != "":
-            topic = topic or parts[1]
-        src = link or "https://www.firstpost.com/"
-        try:
-            data = await _run_blocking(firstpost.scrape, src, term, limit, offset, topic)
-        except ValueError:
-            return _json({"error": "bad request"}, started, status_code=400)
-        except HTTPError as exc:
-            return _json({"error": "upstream unavailable", "status": exc.code}, started, status_code=200)
-        except URLError:
-            return _json({"error": "upstream unavailable"}, started, status_code=200)
-        except _BusyError:
-            raise
-        except Exception:
-            return _json({"error": "internal error"}, started, status_code=502)
-        return _json(data, started)
-
     if parts and parts[0] == "conversation":
         term = search or query
         topic = filter
@@ -940,28 +919,6 @@ async def read_root(
             return _json({"error": "internal error"}, started, status_code=502)
         return _json(data, started)
 
-    if parts and parts[0] == "fred":
-        term = search or query
-        topic = filter
-        if len(parts) >= 3 and parts[1] == "search":
-            topic = topic or parts[2]
-        elif len(parts) == 2 and parts[1] != "":
-            topic = topic or parts[1]
-        src = link or "https://fred.stlouisfed.org/"
-        try:
-            data = await _run_blocking(fred.scrape, src, term, limit, offset, topic)
-        except ValueError:
-            return _json({"error": "bad request"}, started, status_code=400)
-        except HTTPError as exc:
-            return _json({"error": "upstream unavailable", "status": exc.code}, started, status_code=200)
-        except URLError:
-            return _json({"error": "upstream unavailable"}, started, status_code=200)
-        except _BusyError:
-            raise
-        except Exception:
-            return _json({"error": "internal error"}, started, status_code=502)
-        return _json(data, started)
-
     if parts and parts[0] == "worldbank":
         term = search or query
         topic = filter
@@ -1082,6 +1039,226 @@ async def read_root(
         src = link or "https://www.geonames.org/"
         try:
             data = await _run_blocking(geonames.scrape, src, term, limit, offset, topic)
+        except ValueError:
+            return _json({"error": "bad request"}, started, status_code=400)
+        except HTTPError as exc:
+            return _json({"error": "upstream unavailable", "status": exc.code}, started, status_code=200)
+        except URLError:
+            return _json({"error": "upstream unavailable"}, started, status_code=200)
+        except _BusyError:
+            raise
+        except Exception:
+            return _json({"error": "internal error"}, started, status_code=502)
+        return _json(data, started)
+
+    if parts and parts[0] == "usgs":
+        term = search or query
+        topic = filter
+        if len(parts) >= 3 and parts[1] == "search":
+            topic = topic or parts[2]
+        elif len(parts) == 2 and parts[1] != "":
+            topic = topic or parts[1]
+        src = link or "https://earthquake.usgs.gov/"
+        try:
+            data = await _run_blocking(usgs.scrape, src, term, limit, offset, topic)
+        except ValueError:
+            return _json({"error": "bad request"}, started, status_code=400)
+        except HTTPError as exc:
+            return _json({"error": "upstream unavailable", "status": exc.code}, started, status_code=200)
+        except URLError:
+            return _json({"error": "upstream unavailable"}, started, status_code=200)
+        except _BusyError:
+            raise
+        except Exception:
+            return _json({"error": "internal error"}, started, status_code=502)
+        return _json(data, started)
+
+    if parts and parts[0] == "arxiv":
+        term = search or query
+        topic = filter
+        if len(parts) >= 3 and parts[1] == "search":
+            topic = topic or parts[2]
+        elif len(parts) == 2 and parts[1] != "":
+            topic = topic or parts[1]
+        src = link or "https://arxiv.org/"
+        try:
+            data = await _run_blocking(arxiv.scrape, src, term, limit, offset, topic)
+        except ValueError:
+            return _json({"error": "bad request"}, started, status_code=400)
+        except HTTPError as exc:
+            return _json({"error": "upstream unavailable", "status": exc.code}, started, status_code=200)
+        except URLError:
+            return _json({"error": "upstream unavailable"}, started, status_code=200)
+        except _BusyError:
+            raise
+        except Exception:
+            return _json({"error": "internal error"}, started, status_code=502)
+        return _json(data, started)
+
+    if parts and parts[0] == "medlineplus":
+        term = search or query
+        topic = filter
+        if len(parts) >= 3 and parts[1] == "search":
+            topic = topic or parts[2]
+        elif len(parts) == 2 and parts[1] != "":
+            topic = topic or parts[1]
+        src = link or "https://medlineplus.gov/"
+        try:
+            data = await _run_blocking(medlineplus.scrape, src, term, limit, offset, topic)
+        except ValueError:
+            return _json({"error": "bad request"}, started, status_code=400)
+        except HTTPError as exc:
+            return _json({"error": "upstream unavailable", "status": exc.code}, started, status_code=200)
+        except URLError:
+            return _json({"error": "upstream unavailable"}, started, status_code=200)
+        except _BusyError:
+            raise
+        except Exception:
+            return _json({"error": "internal error"}, started, status_code=502)
+        return _json(data, started)
+
+    if parts and parts[0] == "cisa":
+        term = search or query
+        topic = filter
+        if len(parts) >= 3 and parts[1] == "search":
+            topic = topic or parts[2]
+        elif len(parts) == 2 and parts[1] != "":
+            topic = topic or parts[1]
+        src = link or "https://www.cisa.gov/known-exploited-vulnerabilities-catalog"
+        try:
+            data = await _run_blocking(cisa.scrape, src, term, limit, offset, topic)
+        except ValueError:
+            return _json({"error": "bad request"}, started, status_code=400)
+        except HTTPError as exc:
+            return _json({"error": "upstream unavailable", "status": exc.code}, started, status_code=200)
+        except URLError:
+            return _json({"error": "upstream unavailable"}, started, status_code=200)
+        except _BusyError:
+            raise
+        except Exception:
+            return _json({"error": "internal error"}, started, status_code=502)
+        return _json(data, started)
+
+    if parts and parts[0] == "bleepingcomputer":
+        term = search or query
+        topic = filter
+        if len(parts) >= 3 and parts[1] == "search":
+            topic = topic or parts[2]
+        elif len(parts) == 2 and parts[1] != "":
+            topic = topic or parts[1]
+        src = link or "https://www.bleepingcomputer.com/"
+        try:
+            data = await _run_blocking(bleepingcomputer.scrape, src, term, limit, offset, topic)
+        except ValueError:
+            return _json({"error": "bad request"}, started, status_code=400)
+        except HTTPError as exc:
+            return _json({"error": "upstream unavailable", "status": exc.code}, started, status_code=200)
+        except URLError:
+            return _json({"error": "upstream unavailable"}, started, status_code=200)
+        except _BusyError:
+            raise
+        except Exception:
+            return _json({"error": "internal error"}, started, status_code=502)
+        return _json(data, started)
+
+    if parts and parts[0] == "arstechnica":
+        term = search or query
+        topic = filter
+        if len(parts) >= 3 and parts[1] == "search":
+            topic = topic or parts[2]
+        elif len(parts) == 2 and parts[1] != "":
+            topic = topic or parts[1]
+        src = link or "https://arstechnica.com/"
+        try:
+            data = await _run_blocking(arstechnica.scrape, src, term, limit, offset, topic)
+        except ValueError:
+            return _json({"error": "bad request"}, started, status_code=400)
+        except HTTPError as exc:
+            return _json({"error": "upstream unavailable", "status": exc.code}, started, status_code=200)
+        except URLError:
+            return _json({"error": "upstream unavailable"}, started, status_code=200)
+        except _BusyError:
+            raise
+        except Exception:
+            return _json({"error": "internal error"}, started, status_code=502)
+        return _json(data, started)
+
+    if parts and parts[0] == "mitnews":
+        term = search or query
+        topic = filter
+        if len(parts) >= 3 and parts[1] == "search":
+            topic = topic or parts[2]
+        elif len(parts) == 2 and parts[1] != "":
+            topic = topic or parts[1]
+        src = link or "https://news.mit.edu/"
+        try:
+            data = await _run_blocking(mitnews.scrape, src, term, limit, offset, topic)
+        except ValueError:
+            return _json({"error": "bad request"}, started, status_code=400)
+        except HTTPError as exc:
+            return _json({"error": "upstream unavailable", "status": exc.code}, started, status_code=200)
+        except URLError:
+            return _json({"error": "upstream unavailable"}, started, status_code=200)
+        except _BusyError:
+            raise
+        except Exception:
+            return _json({"error": "internal error"}, started, status_code=502)
+        return _json(data, started)
+
+    if parts and parts[0] == "skysports":
+        term = search or query
+        topic = filter
+        if len(parts) >= 3 and parts[1] == "search":
+            topic = topic or parts[2]
+        elif len(parts) == 2 and parts[1] != "":
+            topic = topic or parts[1]
+        src = link or "https://www.skysports.com/"
+        try:
+            data = await _run_blocking(skysports.scrape, src, term, limit, offset, topic)
+        except ValueError:
+            return _json({"error": "bad request"}, started, status_code=400)
+        except HTTPError as exc:
+            return _json({"error": "upstream unavailable", "status": exc.code}, started, status_code=200)
+        except URLError:
+            return _json({"error": "upstream unavailable"}, started, status_code=200)
+        except _BusyError:
+            raise
+        except Exception:
+            return _json({"error": "internal error"}, started, status_code=502)
+        return _json(data, started)
+
+    if parts and parts[0] == "wiktionary":
+        term = search or query
+        topic = filter
+        if len(parts) >= 3 and parts[1] == "search":
+            topic = topic or parts[2]
+        elif len(parts) == 2 and parts[1] != "":
+            topic = topic or parts[1]
+        src = link or "https://en.wiktionary.org/"
+        try:
+            data = await _run_blocking(wiktionary.scrape, src, term, limit, offset, topic)
+        except ValueError:
+            return _json({"error": "bad request"}, started, status_code=400)
+        except HTTPError as exc:
+            return _json({"error": "upstream unavailable", "status": exc.code}, started, status_code=200)
+        except URLError:
+            return _json({"error": "upstream unavailable"}, started, status_code=200)
+        except _BusyError:
+            raise
+        except Exception:
+            return _json({"error": "internal error"}, started, status_code=502)
+        return _json(data, started)
+
+    if parts and parts[0] == "gutenberg":
+        term = search or query
+        topic = filter
+        if len(parts) >= 3 and parts[1] == "search":
+            topic = topic or parts[2]
+        elif len(parts) == 2 and parts[1] != "":
+            topic = topic or parts[1]
+        src = link or "https://www.gutenberg.org/"
+        try:
+            data = await _run_blocking(gutenberg.scrape, src, term, limit, offset, topic)
         except ValueError:
             return _json({"error": "bad request"}, started, status_code=400)
         except HTTPError as exc:

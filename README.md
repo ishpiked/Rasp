@@ -50,7 +50,6 @@ Set `RASP_API_KEY` in the environment (required; requests fail closed when missi
 - `GET /thehackernews` - scrapes The Hacker News (RSS). Supports `link`, `search`, `limit`, `offset`.
 - `GET /securityweek` - scrapes SecurityWeek (RSS). Supports `link`, `search`, `limit`, `offset`.
 - `GET /krebs` - scrapes KrebsOnSecurity (RSS). Supports `link`, `search`, `limit`, `offset`.
-- `GET /firstpost` - scrapes Firstpost (RSS). Supports `link`, `search`, `limit`, `offset`.
 - `GET /conversation` - scrapes The Conversation (Atom). Supports `link`, `search`, `limit`, `offset`.
 - `GET /thehill` - scrapes The Hill (RSS). Supports `link`, `search`, `limit`, `offset`.
 - `GET /newshour` - scrapes PBS NewsHour (RSS). Supports `link`, `search`, `limit`, `offset`.
@@ -58,13 +57,22 @@ Set `RASP_API_KEY` in the environment (required; requests fail closed when missi
 - `GET /cointelegraph` - scrapes Cointelegraph (RSS). Supports `link`, `search`, `limit`, `offset`.
 - `GET /medicalxpress` - scrapes Medical Xpress (RSS). Supports `link`, `search`, `limit`, `offset`.
 - `GET /yahoosports` - scrapes Yahoo Sports (RSS). Supports `link`, `search`, `limit`, `offset`.
-- `GET /fred` - scrapes FRED Blog (RSS). Supports `link`, `search`, `limit`, `offset`. (excluded from unified search until validated)
 - `GET /worldbank` - scrapes World Bank News (public search API). Supports `link`, `search`, `limit`, `offset`.
 - `GET /owid` - scrapes Our World in Data (Atom). Supports `link`, `search`, `limit`, `offset`.
 - `GET /fed` - scrapes Federal Reserve press (RSS). Supports `link`, `search`, `limit`, `offset`.
 - `GET /boe` - scrapes Bank of England news (RSS). Supports `link`, `search`, `limit`, `offset`.
 - `GET /who` - scrapes WHO news (RSS). Supports `link`, `search`, `limit`, `offset`.
 - `GET /geonames` - scrapes GeoNames recent changes (RSS). Supports `link`, `search`, `limit`, `offset`.
+- `GET /usgs` - USGS earthquake events (GeoJSON API). Supports `search`, `limit`, `offset`.
+- `GET /arxiv` - arXiv paper search (Atom API). Supports `search`, `limit`, `offset`.
+- `GET /medlineplus` - MedlinePlus health topics (NLM XML API). Supports `search`, `limit`, `offset`.
+- `GET /cisa` - CISA Known Exploited Vulnerabilities catalog (JSON feed). Supports `search`, `limit`, `offset`.
+- `GET /bleepingcomputer` - BleepingComputer (RSS). Supports `link`, `search`, `limit`, `offset`.
+- `GET /arstechnica` - Ars Technica (RSS). Supports `link`, `search`, `limit`, `offset`.
+- `GET /mitnews` - MIT News (RSS). Supports `link`, `search`, `limit`, `offset`.
+- `GET /skysports` - Sky Sports (RSS). Supports `link`, `search`, `limit`, `offset`.
+- `GET /wiktionary` - Wiktionary search (MediaWiki API JSON). Supports `search`, `limit`, `offset`.
+- `GET /gutenberg` - Project Gutenberg books (Gutendex JSON). Supports `search`, `limit`, `offset`.
 - `GET /theverge` - scrapes The Verge (RSS/Atom feed). Supports `link`, `search`, `limit`, `offset`.
 - `GET /theregister` - scrapes The Register (RSS feed). Supports `link`, `search`, `limit`, `offset`.
 - `GET /techradar` - scrapes TechRadar (RSS feed). Supports `link`, `search`, `limit`, `offset`.

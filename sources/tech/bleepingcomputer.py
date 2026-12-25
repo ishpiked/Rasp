@@ -5,24 +5,21 @@ from time import time
 from urllib.parse import urlparse
 import guard
 
-FEEDS = [
-    "https://fredblog.stlouisfed.org/feed/",
-    "https://fredblog.stlouisfed.org/category/fred-blog/feed/",
-]
-TIMEOUT = 12
+DEFAULT_URL = "https://www.bleepingcomputer.com/"
+RSS_URL = "https://www.bleepingcomputer.com/feed/"
+TIMEOUT = 10
 CACHE_TTL = 300
-MAX_BYTES = 800000
 HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36", "Accept": "application/rss+xml,application/xml,text/xml,*/*"}
 _CACHE = {}
 _LOCK = Lock()
 
 
 def _clean(url):
-    url = (url or "").strip() or "https://fred.stlouisfed.org/"
+    url = (url or "").strip() or DEFAULT_URL
     p = urlparse(url)
     host = (p.hostname or "").lower()
-    if p.scheme not in ("http", "https") or not (host == "stlouisfed.org" or host.endswith(".stlouisfed.org")):
-        raise ValueError("link must be a stlouisfed.org URL")
+    if p.scheme not in ("http", "https") or not (host == "bleepingcomputer.com" or host.endswith(".bleepingcomputer.com")):
+        raise ValueError("link must be a bleepingcomputer.com URL")
     return url
 
 
@@ -44,20 +41,8 @@ def _parse_feed(xml):
 
 
 def _rss_items(needle, limit, offset):
-    last_err = None
-    root = None
-    for feed in FEEDS:
-        try:
-            xml = guard.fetch_text(feed, headers=HEADERS, timeout=TIMEOUT, max_bytes=2000000, allowed_hosts={"stlouisfed.org"})
-            root = _parse_feed(xml)
-            break
-        except Exception as e:
-            last_err = e
-            root = None
-    if root is None:
-        if last_err:
-            raise last_err
-        return []
+    xml = guard.fetch_text(RSS_URL, headers=HEADERS, timeout=TIMEOUT, max_bytes=2000000, allowed_hosts={"bleepingcomputer.com"})
+    root = _parse_feed(xml)
     items = []
     for item in root.findall('.//item'):
         title = (item.findtext('title') or '').strip()

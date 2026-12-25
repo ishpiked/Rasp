@@ -20,10 +20,10 @@ from sources.entertainment import (
     nme,
     screenrant,
 )
-from sources.news import aljazeera, bbc, dw, guardian, hn, telegram, sciencedaily, phys, nasa, quanta, thehackernews, securityweek, krebs, firstpost, conversation, thehill, newshour, msf, cointelegraph, medicalxpress
-from sources.reference import wiki, fred, worldbank, owid, fed, boe, who, geonames
-from sources.sports import espn, yahoosports
-from sources.tech import deepmind, techcrunch, theverge, theregister, techradar, phoronix, androidauthority, tomshardware
+from sources.news import aljazeera, bbc, dw, guardian, hn, telegram, sciencedaily, phys, nasa, quanta, thehackernews, securityweek, krebs, conversation, thehill, newshour, msf, cointelegraph, medicalxpress, mitnews
+from sources.reference import wiki, worldbank, owid, fed, boe, who, geonames, usgs, arxiv, medlineplus, cisa, wiktionary, gutenberg
+from sources.sports import espn, yahoosports, skysports
+from sources.tech import deepmind, techcrunch, theverge, theregister, techradar, phoronix, androidauthority, tomshardware, bleepingcomputer, arstechnica
 from sources.tech import openai as openai_news
 
 
@@ -111,6 +111,46 @@ def _is_thehill(url):
 def _is_newshour(url):
     host = (urlparse(url).hostname or "").lower()
     return host == "pbs.org" or host.endswith(".pbs.org")
+
+def _is_usgs(url):
+    host = (urlparse(url).hostname or "").lower()
+    return host == "usgs.gov" or host.endswith(".usgs.gov")
+
+def _is_arxiv(url):
+    host = (urlparse(url).hostname or "").lower()
+    return host == "arxiv.org" or host.endswith(".arxiv.org")
+
+def _is_medlineplus(url):
+    host = (urlparse(url).hostname or "").lower()
+    return host == "medlineplus.gov" or host.endswith(".medlineplus.gov")
+
+def _is_cisa(url):
+    host = (urlparse(url).hostname or "").lower()
+    return host == "cisa.gov" or host.endswith(".cisa.gov")
+
+def _is_bleepingcomputer(url):
+    host = (urlparse(url).hostname or "").lower()
+    return host == "bleepingcomputer.com" or host.endswith(".bleepingcomputer.com")
+
+def _is_arstechnica(url):
+    host = (urlparse(url).hostname or "").lower()
+    return host == "arstechnica.com" or host.endswith(".arstechnica.com")
+
+def _is_mitnews(url):
+    host = (urlparse(url).hostname or "").lower()
+    return host == "mit.edu" or host.endswith(".mit.edu")
+
+def _is_skysports(url):
+    host = (urlparse(url).hostname or "").lower()
+    return host == "skysports.com" or host.endswith(".skysports.com")
+
+def _is_wiktionary(url):
+    host = (urlparse(url).hostname or "").lower()
+    return host == "wiktionary.org" or host.endswith(".wiktionary.org")
+
+def _is_gutenberg(url):
+    host = (urlparse(url).hostname or "").lower()
+    return host == "gutenberg.org" or host.endswith(".gutenberg.org")
 
 def _is_msf(url):
     host = (urlparse(url).hostname or "").lower()
@@ -611,7 +651,6 @@ SEARCH_SOURCES = [
     ("thehackernews", lambda q, per, offset: thehackernews.scrape("https://thehackernews.com/", q, per, offset)),
     ("securityweek", lambda q, per, offset: securityweek.scrape("https://www.securityweek.com/", q, per, offset)),
     ("krebs", lambda q, per, offset: krebs.scrape("https://krebsonsecurity.com/", q, per, offset)),
-    # firstpost excluded from unified search until validated (upstream blocked in Vercel)
     ("conversation", lambda q, per, offset: conversation.scrape("https://theconversation.com/global", q, per, offset)),
     ("thehill", lambda q, per, offset: thehill.scrape("https://thehill.com/", q, per, offset)),
     ("newshour", lambda q, per, offset: newshour.scrape("https://www.pbs.org/newshour/", q, per, offset)),
@@ -926,10 +965,6 @@ def link(url):
         data = dict(krebs.scrape(target, "", 10, 0))
         data["source_type"] = "krebs"
         return data
-    if _is_firstpost(target):
-        data = dict(firstpost.scrape(target, "", 10, 0))
-        data["source_type"] = "firstpost"
-        return data
     if _is_conversation(target):
         data = dict(conversation.scrape(target, "", 10, 0))
         data["source_type"] = "conversation"
@@ -941,6 +976,46 @@ def link(url):
     if _is_newshour(target):
         data = dict(newshour.scrape(target, "", 10, 0))
         data["source_type"] = "newshour"
+        return data
+    if _is_usgs(target):
+        data = dict(usgs.scrape(target, "", 10, 0))
+        data["source_type"] = "usgs"
+        return data
+    if _is_arxiv(target):
+        data = dict(arxiv.scrape(target, "", 10, 0))
+        data["source_type"] = "arxiv"
+        return data
+    if _is_medlineplus(target):
+        data = dict(medlineplus.scrape(target, "", 10, 0))
+        data["source_type"] = "medlineplus"
+        return data
+    if _is_cisa(target):
+        data = dict(cisa.scrape(target, "", 10, 0))
+        data["source_type"] = "cisa"
+        return data
+    if _is_bleepingcomputer(target):
+        data = dict(bleepingcomputer.scrape(target, "", 10, 0))
+        data["source_type"] = "bleepingcomputer"
+        return data
+    if _is_arstechnica(target):
+        data = dict(arstechnica.scrape(target, "", 10, 0))
+        data["source_type"] = "arstechnica"
+        return data
+    if _is_mitnews(target):
+        data = dict(mitnews.scrape(target, "", 10, 0))
+        data["source_type"] = "mitnews"
+        return data
+    if _is_skysports(target):
+        data = dict(skysports.scrape(target, "", 10, 0))
+        data["source_type"] = "skysports"
+        return data
+    if _is_wiktionary(target):
+        data = dict(wiktionary.scrape(target, "", 10, 0))
+        data["source_type"] = "wiktionary"
+        return data
+    if _is_gutenberg(target):
+        data = dict(gutenberg.scrape(target, "", 10, 0))
+        data["source_type"] = "gutenberg"
         return data
     if _is_msf(target):
         data = dict(msf.scrape(target, "", 10, 0))
@@ -957,10 +1032,6 @@ def link(url):
     if _is_yahoosports(target):
         data = dict(yahoosports.scrape(target, "", 10, 0))
         data["source_type"] = "yahoosports"
-        return data
-    if _is_fred(target):
-        data = dict(fred.scrape(target, "", 10, 0))
-        data["source_type"] = "fred"
         return data
     if _is_worldbank(target):
         data = dict(worldbank.scrape(target, "", 10, 0))

@@ -20,7 +20,7 @@ from sources.entertainment import (
     nme,
     screenrant,
 )
-from sources.news import aljazeera, bbc, dw, guardian, hn, telegram
+from sources.news import aljazeera, bbc, dw, guardian, hn, telegram, sciencedaily, phys, nasa, quanta, eurekalert
 from sources.reference import wiki
 from sources.sports import espn
 from sources.tech import deepmind, techcrunch, theverge, theregister, techradar, phoronix, androidauthority, tomshardware
@@ -66,6 +66,26 @@ def _is_telegram(url):
 def _is_hn(url):
     host = (urlparse(url).hostname or "").lower()
     return host == "hacker-news.firebaseio.com"
+
+def _is_sciencedaily(url):
+    host = (urlparse(url).hostname or "").lower()
+    return host == "sciencedaily.com" or host.endswith(".sciencedaily.com")
+
+def _is_phys(url):
+    host = (urlparse(url).hostname or "").lower()
+    return host == "phys.org" or host.endswith(".phys.org")
+
+def _is_nasa(url):
+    host = (urlparse(url).hostname or "").lower()
+    return host == "nasa.gov" or host.endswith(".nasa.gov")
+
+def _is_quanta(url):
+    host = (urlparse(url).hostname or "").lower()
+    return host == "quantamagazine.org" or host.endswith(".quantamagazine.org")
+
+def _is_eurekalert(url):
+    host = (urlparse(url).hostname or "").lower()
+    return host == "eurekalert.org" or host.endswith(".eurekalert.org")
 def _is_theverge(url):
     host = (urlparse(url).hostname or "").lower()
     return host == "theverge.com" or host.endswith(".theverge.com")
@@ -515,6 +535,11 @@ SEARCH_SOURCES = [
     ("openai", lambda q, per, offset: openai_news.scrape("https://openai.com/news/", q, per, offset)),
     ("deepmind", lambda q, per, offset: deepmind.scrape("https://deepmind.google/blog/", q, per, offset)),
     ("telegram", lambda q, per, offset: telegram.scrape("https://telegram.org/blog", q, per, offset)),
+    ("sciencedaily", lambda q, per, offset: sciencedaily.scrape("https://www.sciencedaily.com/", q, per, offset)),
+    ("phys", lambda q, per, offset: phys.scrape("https://phys.org/", q, per, offset)),
+    ("nasa", lambda q, per, offset: nasa.scrape("https://www.nasa.gov/", q, per, offset)),
+    ("quanta", lambda q, per, offset: quanta.scrape("https://www.quantamagazine.org/", q, per, offset)),
+    ("eurekalert", lambda q, per, offset: eurekalert.scrape("https://www.eurekalert.org/", q, per, offset)),
     ("hn", lambda q, per, offset: hn.scrape("https://hacker-news.firebaseio.com/", q, per, offset)),
     ("ann", lambda q, per, offset: ann.scrape("https://www.animenewsnetwork.com/", q, per, offset)),
     ("animecorner", lambda q, per, offset: animecorner.scrape("https://animecorner.me/", q, per, offset)),
@@ -786,6 +811,26 @@ def link(url):
     if _is_hn(target):
         data = dict(hn.scrape(target, "", 10, 0))
         data["source_type"] = "hn"
+        return data
+    if _is_sciencedaily(target):
+        data = dict(sciencedaily.scrape(target, "", 10, 0))
+        data["source_type"] = "sciencedaily"
+        return data
+    if _is_phys(target):
+        data = dict(phys.scrape(target, "", 10, 0))
+        data["source_type"] = "phys"
+        return data
+    if _is_nasa(target):
+        data = dict(nasa.scrape(target, "", 10, 0))
+        data["source_type"] = "nasa"
+        return data
+    if _is_quanta(target):
+        data = dict(quanta.scrape(target, "", 10, 0))
+        data["source_type"] = "quanta"
+        return data
+    if _is_eurekalert(target):
+        data = dict(eurekalert.scrape(target, "", 10, 0))
+        data["source_type"] = "eurekalert"
         return data
     if _is_deepmind(target):
         data = dict(deepmind.scrape(target, "", 10, 0))

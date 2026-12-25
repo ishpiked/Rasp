@@ -274,6 +274,17 @@ def test_new_tech_source_validation():
         assert r.status_code == 400, (name, r.status_code)
 
 
+def test_new_science_source_validation():
+    reset_limits()
+    c = make_client()
+    for name in ("sciencedaily", "phys", "nasa", "quanta", "eurekalert"):
+        assert name in main._ROUTES
+        r = c.get(f"/{name}?link=https://example.com/", headers=auth())
+        assert r.status_code == 400, (name, r.status_code)
+        r = c.get(f"/{name}", params={"link": "ftp://example.com/"}, headers=auth())
+        assert r.status_code == 400, (name, r.status_code)
+
+
 def test_no_sensitive_leakage_on_exceptions():
     reset_limits()
     sensitive = "SECRET_TOKEN=abc123 /home/unkno/.env 10.0.0.5 169.254.169.254 Traceback"
@@ -355,6 +366,7 @@ def main_test():
         test_embedded_path_params_validated,
         test_hn_source_validation,
         test_new_tech_source_validation,
+        test_new_science_source_validation,
         test_fuzz_malformed_inputs_rejected_before_work,
         test_no_sensitive_leakage_on_exceptions,
         test_upstream_failure_sanitized,

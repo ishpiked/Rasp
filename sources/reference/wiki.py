@@ -4,7 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 from threading import Lock
 from time import time
 from urllib.parse import quote, quote_plus, urlparse
-from urllib.request import Request, urlopen
+import guard
 
 DEFAULT_URL = "https://en.wikipedia.org/wiki/Main_Page"
 TIMEOUT = 6
@@ -28,9 +28,7 @@ def _clean_link(link):
 
 
 def _fetch_json(url):
-    req = Request(url, headers=HEADERS)
-    with urlopen(req, timeout=TIMEOUT) as resp:
-        return json.loads(resp.read().decode("utf-8", errors="ignore"))
+    return guard.fetch_json(url, headers=HEADERS, timeout=TIMEOUT, max_bytes=2000000, allowed_hosts={'wikipedia.org', 'wikimedia.org'})
 
 
 def _title_from_url(url):

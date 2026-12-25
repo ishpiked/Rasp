@@ -3,7 +3,7 @@ from html.parser import HTMLParser
 from threading import Lock
 from time import time
 from urllib.parse import urlparse
-from urllib.request import Request, urlopen
+import guard
 import xml.etree.ElementTree as ET
 
 DEFAULT_URL = "https://deepmind.google/blog/"
@@ -68,8 +68,7 @@ def _clean(url):
     return url
 
 def _fetch(url, max_bytes=MAX_BYTES):
-    req=Request(url, headers=HEADERS)
-    with urlopen(req, timeout=TIMEOUT) as resp: return resp.read(max_bytes).decode("utf-8","ignore")
+    return guard.fetch_text(url, headers=HEADERS, timeout=TIMEOUT, max_bytes=max_bytes, allowed_hosts={'deepmind.google'})
 
 def _rss_items(needle, limit, offset):
     root=None

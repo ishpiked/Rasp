@@ -3,7 +3,7 @@ import json, re
 from threading import Lock
 from time import time
 from urllib.parse import urlparse
-from urllib.request import Request, urlopen
+import guard
 
 DEFAULT_URL = "https://telegram.org/blog"
 TIMEOUT = 8
@@ -71,8 +71,7 @@ def _is_article(url):
     return p.startswith("blog/") and p != "blog"
 
 def _fetch(url):
-    req=Request(url, headers=HEADERS)
-    with urlopen(req, timeout=TIMEOUT) as resp: return resp.read(MAX_BYTES).decode("utf-8","ignore")
+    return guard.fetch_text(url, headers=HEADERS, timeout=TIMEOUT, max_bytes=MAX_BYTES, allowed_hosts={'t.me', 'telegram.org'})
 
 def _article(url, parser):
     paras=[]; seen=set()

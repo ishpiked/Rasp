@@ -4,7 +4,7 @@ import re
 from threading import Lock
 from time import time
 from urllib.parse import quote_plus, urlparse
-from urllib.request import Request, urlopen
+import guard
 
 DEFAULT_URL = "https://www.aljazeera.com/"
 TIMEOUT = 8
@@ -121,9 +121,7 @@ def _is_article(url):
 
 
 def _fetch(url):
-    req=Request(url, headers=HEADERS)
-    with urlopen(req, timeout=TIMEOUT) as resp:
-        return resp.read(MAX_BYTES).decode("utf-8","ignore")
+    return guard.fetch_text(url, headers=HEADERS, timeout=TIMEOUT, max_bytes=MAX_BYTES, allowed_hosts={'aljazeera.com'})
 
 
 def _jsonld(parser):

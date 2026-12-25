@@ -3,7 +3,7 @@ import json
 from threading import Lock
 from time import time
 from urllib.parse import urlparse
-from urllib.request import Request, urlopen
+import guard
 
 DEFAULT_URL = "https://www.theguardian.com/"
 TIMEOUT = 8
@@ -90,8 +90,7 @@ def _is_article(url):
     return bool(re.search(r"/20\d\d/[a-z]{3}/\d{1,2}/", p))
 
 def _fetch(url):
-    req=Request(url, headers=HEADERS)
-    with urlopen(req, timeout=TIMEOUT) as resp: return resp.read(MAX_BYTES).decode("utf-8","ignore")
+    return guard.fetch_text(url, headers=HEADERS, timeout=TIMEOUT, max_bytes=MAX_BYTES, allowed_hosts={'theguardian.com'})
 
 def _jsonld(parser):
     for raw in parser.jsonld:

@@ -3,7 +3,7 @@ from html.parser import HTMLParser
 from threading import Lock
 from time import time
 from urllib.parse import urlparse
-from urllib.request import Request, urlopen
+import guard
 import xml.etree.ElementTree as ET
 
 DEFAULT_URL = "https://screenrant.com/"
@@ -132,9 +132,7 @@ def _is_article(url):
 
 
 def _fetch(url, max_bytes=MAX_BYTES):
-    req = Request(url, headers=HEADERS)
-    with urlopen(req, timeout=TIMEOUT) as resp:
-        return resp.read(max_bytes).decode("utf-8", "ignore")
+    return guard.fetch_text(url, headers=HEADERS, timeout=TIMEOUT, max_bytes=max_bytes, allowed_hosts={'screenrant.com'})
 
 
 def _get_feed():

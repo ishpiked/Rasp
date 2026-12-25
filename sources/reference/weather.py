@@ -2,7 +2,7 @@ import json
 from threading import Lock
 from time import time
 from urllib.parse import quote_plus
-from urllib.request import Request, urlopen
+import guard
 
 TIMEOUT = 8
 CACHE_TTL = 300
@@ -20,9 +20,7 @@ _LOCK = Lock()
 
 
 def _fetch(url):
-    req = Request(url, headers=HEADERS)
-    with urlopen(req, timeout=TIMEOUT) as resp:
-        return json.loads(resp.read().decode("utf-8", errors="ignore"))
+    return guard.fetch_json(url, headers=HEADERS, timeout=TIMEOUT, max_bytes=2000000, allowed_hosts={'open-meteo.com'})
 
 
 def _code(v):

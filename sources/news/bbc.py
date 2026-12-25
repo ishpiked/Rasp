@@ -2,7 +2,7 @@ from html.parser import HTMLParser
 from threading import Lock
 from time import time
 from urllib.parse import urlparse
-from urllib.request import Request, urlopen
+import guard
 
 DEFAULT_URL = "https://www.bbc.com/"
 TIMEOUT = 6
@@ -221,9 +221,7 @@ def _extract_time(text):
 
 def _fetch_page(source, max_bytes=None):
     limit = max_bytes or MAX_BYTES
-    req = Request(source, headers=HEADERS)
-    with urlopen(req, timeout=TIMEOUT) as resp:
-        return resp.read(limit).decode("utf-8", errors="ignore")
+    return guard.fetch_text(source, headers=HEADERS, timeout=TIMEOUT, max_bytes=limit, allowed_hosts={'bbc.co.uk', 'bbc.com'})
 
 
 _JUNK_TITLES = {"set preferred source", "sign in", "register"}

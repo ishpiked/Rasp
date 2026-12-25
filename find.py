@@ -2,11 +2,10 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from html.parser import HTMLParser
-import ipaddress
 import re
-import socket
 from urllib.parse import urlparse
-from urllib.request import HTTPRedirectHandler, Request, build_opener, urlopen
+
+import guard
 
 from sources.entertainment import (
     ann,
@@ -223,48 +222,18 @@ class _Page(HTMLParser):
             self._in_figure = False
 
 
-def _assert_public(url):
-    # SSRF guard for the generic fetcher: only http(s) URLs whose host
-    # resolves exclusively to public addresses may be fetched.
-    parsed = urlparse(url)
-    if parsed.scheme not in ("http", "https"):
-        raise ValueError("unsupported link")
-    host = (parsed.hostname or "").lower()
-    if not host or host == "localhost" or host.endswith(".local") or host.endswith(".internal"):
-        raise ValueError("link host is not allowed")
-    try:
-        addresses = socket.gethostbyname_ex(host)[2]
-    except Exception:
-        raise ValueError("link host could not be resolved")
-    if not addresses:
-        raise ValueError("link host could not be resolved")
-    for ip in addresses:
-        try:
-            addr = ipaddress.ip_address(ip)
-        except Exception:
-            continue
-        if (
-            addr.is_private
-            or addr.is_loopback
-            or addr.is_link_local
-            or addr.is_multicast
-            or addr.is_reserved
-            or addr.is_unspecified
-        ):
-            raise ValueError("link host is not allowed")
-
-
-class _GuardedRedirect(HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        _assert_public(newurl)
-        return super().redirect_request(req, fp, code, msg, headers, newurl)
-
-
 def _page(url):
-    _assert_public(url)
-    req = Request(url, headers={"User-Agent": "Mozilla/5.0 (compatible; rasp/1.0)", "Accept": "text/html,*/*"})
-    with build_opener(_GuardedRedirect()).open(req, timeout=6) as resp:
-        html_text = resp.read(250000).decode("utf-8", errors="ignore")
+    # Generic scraper: allow any public host, but enforce full SSRF protections.
+
+    resp = guard.fetch(
+        url,
+        headers={"User-Agent": "Mozilla/5.0 (compatible; rasp/1.0)", "Accept": "text/html,*/*"},
+        timeout=6,
+        max_bytes=250000,
+        allowed_hosts=None,
+        allow_any_public_host=True,
+    )
+    html_text = resp.read().decode("utf-8", errors="ignore")
     p = _Page()
     p.feed(html_text)
     paragraphs = []
@@ -284,7 +253,7 @@ def _page(url):
         if im["src"] not in {i["src"] for i in images}:
             images.append(im)
     return {
-        "source": url,
+        "source": resp.url,
         "source_type": "page",
         "title": p.h1 or p.title,
         "description": p.meta_desc,

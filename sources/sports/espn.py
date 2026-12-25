@@ -4,7 +4,7 @@ import re
 from threading import Lock
 from time import time
 from urllib.parse import quote_plus, urlparse
-from urllib.request import Request, urlopen
+import guard
 from urllib.error import HTTPError, URLError
 
 DEFAULT_URL = "https://www.espn.in/"
@@ -188,9 +188,7 @@ def _is_scoreboard(url):
 
 
 def _fetch(source, max_bytes=None):
-    req = Request(source, headers=HEADERS)
-    with urlopen(req, timeout=TIMEOUT) as resp:
-        return resp.read(max_bytes or MAX_BYTES).decode("utf-8", errors="ignore")
+    return guard.fetch_text(source, headers=HEADERS, timeout=TIMEOUT, max_bytes=(max_bytes or MAX_BYTES), allowed_hosts={'espn.com', 'espn.in'})
 
 
 def _fetch_cached(source):

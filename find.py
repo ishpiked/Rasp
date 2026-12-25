@@ -400,6 +400,7 @@ def _score_item(item, query, now, position):
 SEARCH_BUDGET_S = 2.5
 _SEARCH_WORKERS = 6
 _SEARCH_EXECUTOR = ThreadPoolExecutor(max_workers=_SEARCH_WORKERS, thread_name_prefix="rasp-search")
+_SEARCH_TASK_SLOTS = threading.BoundedSemaphore(_SEARCH_WORKERS)  # global across concurrent searches
 _SEARCH_INFLIGHT = {}
 _SEARCH_INFLIGHT_LOCK = threading.Lock()
 _SEARCH_INFLIGHT_MAX = 64
@@ -516,20 +517,40 @@ def _search_run(query, limit=10, offset=0):
 
     def _submit_next():
         if not pending:
-            return
+            return False
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return False
+        # Global admission across all concurrent searches (bounded queueing).
+        if not _SEARCH_TASK_SLOTS.acquire(timeout=min(remaining, 0.25)):
+            return False
         name, fn = pending.pop(0)
-        futs[_SEARCH_EXECUTOR.submit(_run, name, fn)] = name
+
+        def _wrapped(n=name, fnn=fn):
+            try:
+                return _run(n, fnn)
+            finally:
+                try:
+                    _SEARCH_TASK_SLOTS.release()
+                except Exception:
+                    pass
+
+        fut = _SEARCH_EXECUTOR.submit(_wrapped)
+        futs[fut] = name
+        return True
 
     for _ in range(min(_SEARCH_WORKERS, len(pending))):
-        _submit_next()
+        if not _submit_next():
+            break
 
     while futs:
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             break
-        done, _ = wait(set(futs.keys()), timeout=remaining, return_when=FIRST_COMPLETED)
+        done, _ = wait(set(futs.keys()), timeout=min(remaining, 0.2), return_when=FIRST_COMPLETED)
         if not done:
-            break
+            # no completion yet; loop to recheck deadline
+            continue
         for f in done:
             name = futs.pop(f, None)
             if name is None:
@@ -539,11 +560,18 @@ def _search_run(query, limit=10, offset=0):
             except Exception:
                 items_list = []
             results[name] = items_list
-            if time.monotonic() < deadline:
-                _submit_next()
-    # Budget exceeded/cancelled: drop unfinished work (running tasks still bounded by source/guard timeouts).
+            while time.monotonic() < deadline and len(futs) < _SEARCH_WORKERS and pending:
+                if not _submit_next():
+                    break
+    # Budget exceeded/cancelled: don't wait for unfinished work; slots release when workers finish.
     for f in futs:
-        f.cancel()
+        cancelled = f.cancel()
+        if cancelled:
+            # Never started, wrapper won't run to release slot.
+            try:
+                _SEARCH_TASK_SLOTS.release()
+            except Exception:
+                pass
 
 
     now = datetime.now(timezone.utc)

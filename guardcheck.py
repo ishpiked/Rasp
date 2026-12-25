@@ -424,6 +424,41 @@ class SearchCoalesceTests(unittest.TestCase):
         finally:
             find.SEARCH_SOURCES[:] = orig_sources
 
+    def test_global_search_admission_bounded_across_distinct_searches(self):
+        import find
+        lock = threading.Lock()
+        active = {"n": 0, "peak": 0}
+        def make(name):
+            def _fn(q, per, offset):
+                with lock:
+                    active["n"] += 1
+                    active["peak"] = max(active["peak"], active["n"])
+                time.sleep(0.05)
+                with lock:
+                    active["n"] -= 1
+                return {"items":[{"title":f"{q}-{name}","url":f"https://{name}.example/1","description":"d"}]}
+            return _fn
+        orig_sources = list(find.SEARCH_SOURCES)
+        try:
+            find.SEARCH_SOURCES[:] = [(f"s{i}", make(f"s{i}")) for i in range(12)]
+            results = {}
+            errs = []
+            def run(q):
+                try:
+                    results[q] = find.search(q, 2, 0)
+                except Exception as e:
+                    errs.append(e)
+            threads = [threading.Thread(target=run, args=(f"q{i}",)) for i in range(4)]
+            for t in threads: t.start()
+            for t in threads: t.join(timeout=15)
+            self.assertFalse(errs)
+            self.assertEqual(len(results), 4)
+            # Globally bounded across all concurrent searches, not per-search.
+            self.assertLessEqual(active["peak"], find._SEARCH_WORKERS)
+            self.assertEqual(active["n"], 0)
+        finally:
+            find.SEARCH_SOURCES[:] = orig_sources
+
 
 class AdmissionTests(unittest.IsolatedAsyncioTestCase):
     async def test_cancelled_request_keeps_slot_until_worker_done(self):

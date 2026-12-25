@@ -16,6 +16,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from hmac import compare_digest
 from urllib.error import HTTPError, URLError
+from urllib.parse import parse_qsl, unquote_to_bytes
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -51,6 +52,18 @@ BLOCKED_TEXT = "eeh hee cheeky boy"
 STARTED_AT = time.time()
 NO_STORE = {"Cache-Control": "private, no-store"}
 
+# Input limits (reject oversized/malformed input before any work).
+MAX_PATH_LEN = 2048
+MAX_QUERY_LEN = 500
+MAX_URL_LEN = 2048
+MAX_FILTER_LEN = 100
+MAX_PARAM_LEN = 256
+MAX_LIMIT = 100
+MAX_OFFSET = 1000
+MAX_QUERY_STRING_LEN = 4096
+ALLOWED_QUERY_PARAMS = {"link", "query", "search", "filter", "limit", "offset"}
+ALLOWED_PATH_PARAMS = {"limit", "offset", "search", "query", "q", "link", "filter"}
+
 # Shared bounded executor (no per-request pools) and explicit admission control.
 MAX_WORKERS = 8
 MAX_PENDING = 32
@@ -70,6 +83,114 @@ _rate_lock = threading.Lock()
 
 class _BusyError(Exception):
     pass
+
+
+def _has_control_chars(value: str) -> bool:
+    return any(ord(ch) < 32 or ord(ch) == 127 for ch in value)
+
+
+def _validate_pct_encoding(raw: str) -> None:
+    i = 0
+    b = bytearray()
+    while i < len(raw):
+        c = raw[i]
+        if c == "%":
+            if i + 2 >= len(raw):
+                raise ValueError("malformed url encoding")
+            hx = raw[i + 1:i + 3]
+            if not all(ch in "0123456789abcdefABCDEF" for ch in hx):
+                raise ValueError("malformed url encoding")
+            b.append(int(hx, 16))
+            i += 3
+        else:
+            b.extend(c.encode("utf-8"))
+            i += 1
+    try:
+        b.decode("utf-8")
+    except Exception:
+        raise ValueError("malformed url encoding")
+
+
+def _validate_text(name: str, value: str, max_len: int) -> str:
+    if not isinstance(value, str):
+        raise ValueError(f"invalid {name}")
+    if len(value) > max_len:
+        raise ValueError(f"{name} too long")
+    if _has_control_chars(value):
+        raise ValueError(f"invalid {name}")
+    return value
+
+
+def _parse_int_param(name: str, raw, *, minimum: int, maximum: int, default: int) -> int:
+    if raw is None:
+        return default
+    if not isinstance(raw, str):
+        raw = str(raw)
+    raw = raw.strip()
+    if raw == "":
+        raise ValueError(f"invalid {name}")
+    if len(raw) > 16 or not re.fullmatch(r"[0-9]+", raw):
+        raise ValueError(f"invalid {name}")
+    val = int(raw, 10)
+    if val < minimum or val > maximum:
+        raise ValueError(f"invalid {name}")
+    return val
+
+
+def _decode_component(value: str) -> str:
+    try:
+        return unquote_to_bytes(value).decode("utf-8")
+    except Exception:
+        raise ValueError("malformed url encoding")
+
+
+def _validate_query_string(request: Request) -> dict:
+    raw_qs = request.scope.get("query_string") or b""
+    if not isinstance(raw_qs, (bytes, bytearray)):
+        raw_qs = b""
+    if len(raw_qs) > MAX_QUERY_STRING_LEN:
+        raise ValueError("query string too long")
+    try:
+        raw_qs_text = raw_qs.decode("utf-8", "strict")
+    except Exception:
+        raise ValueError("invalid query string")
+    if not raw_qs_text:
+        return {}
+    _validate_pct_encoding(raw_qs_text)
+    if _has_control_chars(raw_qs_text):
+        raise ValueError("invalid query string")
+
+    seen = {}
+    for k, v in parse_qsl(raw_qs_text, keep_blank_values=True, strict_parsing=False):
+        if len(k) > MAX_PARAM_LEN or len(v) > MAX_PARAM_LEN:
+            raise ValueError("parameter too long")
+        if _has_control_chars(k) or _has_control_chars(v):
+            raise ValueError("invalid parameter")
+        kl = k.lower()
+        if kl not in ALLOWED_QUERY_PARAMS:
+            raise ValueError("unsupported parameter")
+        if kl in seen and seen[kl] != v:
+            raise ValueError("duplicate parameter")
+        seen[kl] = v
+
+    qv = seen.get("query")
+    sv = seen.get("search")
+    if qv is not None and sv is not None and qv != sv:
+        raise ValueError("conflicting parameters")
+
+    if "link" in seen:
+        _validate_text("link", seen["link"], MAX_URL_LEN)
+    if "query" in seen:
+        _validate_text("query", seen["query"], MAX_QUERY_LEN)
+    if "search" in seen:
+        _validate_text("search", seen["search"], MAX_QUERY_LEN)
+    if "filter" in seen:
+        _validate_text("filter", seen["filter"], MAX_FILTER_LEN)
+    if "limit" in seen:
+        _parse_int_param("limit", seen["limit"], minimum=1, maximum=MAX_LIMIT, default=10)
+    if "offset" in seen:
+        _parse_int_param("offset", seen["offset"], minimum=0, maximum=MAX_OFFSET, default=0)
+    return seen
 
 
 def _get_slots():
@@ -202,41 +323,91 @@ async def read_root(
             status_code=429,
             headers={**NO_STORE, "Retry-After": str(RATE_WINDOW_S)},
         )
+
+    # Centralized input validation (reject oversized/malformed before any work).
+    try:
+        raw_path_bytes = request.scope.get("raw_path") or b""
+        if isinstance(raw_path_bytes, str):
+            raw_path_bytes = raw_path_bytes.encode("latin-1", "strict")
+        if len(raw_path_bytes) > MAX_PATH_LEN:
+            raise ValueError("path too long")
+        try:
+            raw_path_text = raw_path_bytes.decode("utf-8", "strict")
+        except Exception:
+            raise ValueError("malformed url encoding")
+        _validate_text("path", raw_path_text, MAX_PATH_LEN)
+        _validate_pct_encoding(raw_path_text)
+        decoded_path = _decode_component(raw_path_text)
+        if _has_control_chars(decoded_path) or "\\" in decoded_path:
+            raise ValueError("invalid path")
+
+        seen = _validate_query_string(request)
+
+        # Validate decoded FastAPI params (length/control chars) before use.
+        _validate_text("link", link, MAX_URL_LEN)
+        _validate_text("query", query, MAX_QUERY_LEN)
+        _validate_text("search", search, MAX_QUERY_LEN)
+        _validate_text("filter", filter, MAX_FILTER_LEN)
+
+        # Resolve numeric params (query string takes precedence when present).
+        limit = _parse_int_param("limit", seen.get("limit", limit), minimum=1, maximum=MAX_LIMIT, default=10)
+        offset = _parse_int_param("offset", seen.get("offset", offset), minimum=0, maximum=MAX_OFFSET, default=0)
+    except ValueError:
+        return _json({"error": "bad request"}, started, status_code=400)
+
     # Support params embedded in path when '?' was omitted (e.g. /search=china&limit=1&key=...)
-    if "&" in path:
+    # Don't split link= paths: '&' may be part of the target URL.
+    if "&" in path and not path.lower().startswith("link="):
         raw = path
         path, _, extra = raw.partition("&")
         for chunk in extra.split("&"):
-            if "=" not in chunk:
-                continue
+            if not chunk or "=" not in chunk:
+                return _json({"error": "bad request"}, started, status_code=400)
             k, v = chunk.split("=", 1)
-            k = k.lower()
-            if k == "limit":
+            kl = k.lower()
+            if kl not in ALLOWED_PATH_PARAMS:
+                return _json({"error": "bad request"}, started, status_code=400)
+            if len(k) > MAX_PARAM_LEN or len(v) > MAX_PARAM_LEN:
+                return _json({"error": "bad request"}, started, status_code=400)
+            try:
+                _validate_pct_encoding(v)
+                dv = _decode_component(v)
+            except ValueError:
+                return _json({"error": "bad request"}, started, status_code=400)
+            if _has_control_chars(dv):
+                return _json({"error": "bad request"}, started, status_code=400)
+            if kl == "limit":
                 try:
-                    limit = int(v)
-                except Exception:
-                    pass
-            elif k == "offset":
+                    limit = _parse_int_param("limit", dv, minimum=1, maximum=MAX_LIMIT, default=10)
+                except ValueError:
+                    return _json({"error": "bad request"}, started, status_code=400)
+            elif kl == "offset":
                 try:
-                    offset = int(v)
-                except Exception:
-                    pass
-            elif k in ("search", "query", "q") and not search and not query:
-                search = v
-            elif k == "link" and not link:
-                link = v
-            elif k == "filter" and not filter:
-                filter = v
+                    offset = _parse_int_param("offset", dv, minimum=0, maximum=MAX_OFFSET, default=0)
+                except ValueError:
+                    return _json({"error": "bad request"}, started, status_code=400)
+            elif kl in ("search", "query", "q") and not search and not query:
+                if len(dv) > MAX_QUERY_LEN:
+                    return _json({"error": "bad request"}, started, status_code=400)
+                search = dv
+            elif kl == "link" and not link:
+                if len(dv) > MAX_URL_LEN:
+                    return _json({"error": "bad request"}, started, status_code=400)
+                link = dv
+            elif kl == "filter" and not filter:
+                if len(dv) > MAX_FILTER_LEN:
+                    return _json({"error": "bad request"}, started, status_code=400)
+                filter = dv
 
-    # Tolerate invalid limit/offset instead of FastAPI 422s.
+    # Final path validation after embedded-param stripping.
     try:
-        limit = int(limit)
-    except Exception:
-        limit = 10
-    try:
-        offset = int(offset)
-    except Exception:
-        offset = 0
+        _validate_text("path", path, MAX_PATH_LEN)
+        _validate_pct_encoding(path)
+        decoded_path = _decode_component(path)
+        if _has_control_chars(decoded_path) or "\\" in decoded_path:
+            raise ValueError("invalid path")
+    except ValueError:
+        return _json({"error": "bad request"}, started, status_code=400)
 
     # Case-insensitive search=/link= prefixes (term itself keeps its case).
     _pl = path.lower()
@@ -253,6 +424,16 @@ async def read_root(
     if parts and parts[0].lower() in _ROUTES:
         parts[0] = parts[0].lower()
     head = parts[0].lower() if parts else ""
+
+    # Endpoint-specific path shape validation (before auth/dispatch/work).
+    if len(parts) > 20:
+        return _json({"error": "bad request"}, started, status_code=400)
+    for seg in parts:
+        if len(seg) > 512 or _has_control_chars(seg):
+            return _json({"error": "bad request"}, started, status_code=400)
+    if head and head not in _ROUTES and not head.startswith("search=") and not head.startswith("link=") and head not in ("search", "link"):
+        # unknown endpoint -> 404 (existing behavior)
+        pass
 
     if head in ("", "health"):
         if head == "health":
@@ -693,6 +874,9 @@ async def read_root(
 
     if path == "search" or path.startswith("search="):
         term = path.split("=", 1)[1] if path.startswith("search=") else (search or query)
+        term = term.strip()
+        if len(term) > MAX_QUERY_LEN or _has_control_chars(term):
+            return _json({"error": "bad request"}, started, status_code=400)
         try:
             data = await _run_blocking(find.search, term, limit, offset)
         except ValueError as exc:
@@ -709,6 +893,9 @@ async def read_root(
 
     if path == "link" or path.startswith("link="):
         url = path.split("=", 1)[1] if path.startswith("link=") else (link or search or query)
+        url = (url or "").strip()
+        if len(url) > MAX_URL_LEN or _has_control_chars(url):
+            return _json({"error": "bad request"}, started, status_code=400)
         _scheme = re.match(r"^([a-zA-Z][a-zA-Z0-9+.\-]*):", url or "")
         if _scheme and _scheme.group(1).lower() not in ("http", "https"):
             return _json({"error": "unsupported link scheme"}, started, status_code=400)
@@ -720,6 +907,8 @@ async def read_root(
             url = "https:" + url
         elif url and not url.startswith(("http://", "https://")):
             url = "https://" + url.lstrip("/")
+        if len(url) > MAX_URL_LEN or _has_control_chars(url):
+            return _json({"error": "bad request"}, started, status_code=400)
         try:
             data = await _run_blocking(find.link, url)
         except ValueError as exc:

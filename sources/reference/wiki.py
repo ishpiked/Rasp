@@ -1,6 +1,5 @@
 import json
 import re
-from concurrent.futures import ThreadPoolExecutor
 from threading import Lock
 from time import time
 from urllib.parse import quote, quote_plus, urlparse
@@ -117,11 +116,8 @@ def _article(url):
     def _imgs():
         return _images(title.replace("_", " "))
 
-    with ThreadPoolExecutor(max_workers=2) as ex:
-        f_main = ex.submit(_main)
-        f_imgs = ex.submit(_imgs)
-        data = f_main.result()
-        extra_images = f_imgs.result()
+    data = _main()
+    extra_images = _imgs()
 
     page = next(iter((data.get("query") or {}).get("pages", {}).values()), {})
     extract = (page.get("extract") or "").strip()

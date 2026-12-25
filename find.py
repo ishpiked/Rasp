@@ -428,21 +428,11 @@ def _espn_search(q, per, offset):
         except Exception:
             return {}
 
-    # Listing + scoreboards in parallel instead of serially.
+    # Listing + scoreboards sequentially (no nested executor).
+    items.extend(_run_listing() or [])
     boards = []
-    with ThreadPoolExecutor(max_workers=3) as ex:
-        futs = {ex.submit(_run_listing): "listing"}
-        for url in sport_urls[:2]:
-            futs[ex.submit(_run_board, url)] = url
-        for fut, tag in futs.items():
-            try:
-                res = fut.result()
-            except Exception:
-                continue
-            if tag == "listing":
-                items.extend(res or [])
-            else:
-                boards.append((tag, res or {}))
+    for url in sport_urls[:2]:
+        boards.append((url, _run_board(url) or {}))
 
     if q:
         ql = q.lower()

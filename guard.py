@@ -4,12 +4,16 @@ import socket
 import ssl
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
 from urllib.error import HTTPError, URLError
 from urllib.parse import urljoin, urlsplit, urlunsplit
 
 ALLOWED_PORTS = {80, 443}
 MAX_REDIRECTS = 5
 _TLS_CONTEXT = ssl.create_default_context()
+DNS_MAX_INFLIGHT = 16
+_DNS_SLOTS = threading.Semaphore(DNS_MAX_INFLIGHT)
+_DNS_EXECUTOR = ThreadPoolExecutor(max_workers=4, thread_name_prefix="rasp-dns")
 
 
 class UnsafeURLError(ValueError):
@@ -93,26 +97,33 @@ def _is_public_ip(ip_str):
 def _resolve_public(host, port, deadline=None):
     # Resolve and validate ALL addresses to prevent rebinding/TOCTOU surprises.
     remaining = _remaining(deadline) if deadline is not None else 5.0
-    result = {}
-    err = {}
+    acquired = _DNS_SLOTS.acquire(timeout=max(0.05, min(remaining, 0.5)))
+    if not acquired:
+        raise URLError("dns resolver busy")
+    fut = _DNS_EXECUTOR.submit(socket.getaddrinfo, host, port, 0, socket.SOCK_STREAM)
 
-    def _run():
+    def _release_slot(_f=None):
         try:
-            result["infos"] = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
-        except Exception as exc:
-            err["exc"] = exc
+            _DNS_SLOTS.release()
+        except Exception:
+            pass
 
-    t = threading.Thread(target=_run, daemon=True)
-    t.start()
-    t.join(timeout=max(0.1, min(remaining, 5.0)))
-    if t.is_alive():
-        raise URLError(f"dns deadline exceeded: {host}")
-    if "exc" in err:
-        exc = err["exc"]
-        if isinstance(exc, socket.gaierror):
-            raise UnsafeURLError(f"unresolvable host: {host}") from exc
+    try:
+        remaining = _remaining(deadline) if deadline is not None else 5.0
+        infos = fut.result(timeout=max(0.1, min(remaining, 5.0)))
+    except FutureTimeout as exc:
+        # Keep slot occupied until the actual DNS lookup completes.
+        fut.add_done_callback(_release_slot)
+        raise URLError(f"dns deadline exceeded: {host}") from exc
+    except socket.gaierror as exc:
+        _release_slot()
+        raise UnsafeURLError(f"unresolvable host: {host}") from exc
+    except Exception as exc:
+        _release_slot()
         raise URLError(exc) from exc
-    infos = result.get("infos") or []
+    else:
+        _release_slot()
+
     if not infos:
         raise UnsafeURLError(f"unresolvable host: {host}")
     ips = []
@@ -304,7 +315,13 @@ def fetch(url, headers=None, timeout=10, max_bytes=2000000, allowed_hosts=None, 
                     conn = _HTTPSConn(ip, port, host, _TLS_CONTEXT, remaining)
                 else:
                     conn = _HTTPConn(ip, port, remaining)
+                conn.timeout = _remaining(deadline)
                 conn.request(method.upper(), path, body=body, headers=req_headers)
+                try:
+                    if conn.sock:
+                        conn.sock.settimeout(_remaining(deadline))
+                except Exception:
+                    pass
                 resp = conn.getresponse()
                 status = resp.status
                 resp_headers = {k.lower(): v for k, v in resp.getheaders()}
@@ -316,12 +333,22 @@ def fetch(url, headers=None, timeout=10, max_bytes=2000000, allowed_hosts=None, 
                         pass
                     response = ("redirect", status, resp_headers, location, normalized, method, body)
                 else:
-                    # Enforce remaining deadline for body read as well.
-                    try:
-                        conn.sock.settimeout(_remaining(deadline))
-                    except Exception:
-                        pass
-                    data = resp.read(max_bytes + 1)
+                    # Enforce absolute remaining deadline for body read (not inactivity-only).
+                    chunks = []
+                    total = 0
+                    limit = max_bytes + 1
+                    while total < limit:
+                        remaining = _remaining(deadline)
+                        try:
+                            conn.sock.settimeout(min(remaining, 5.0))
+                        except Exception:
+                            pass
+                        chunk = resp.read(min(65536, limit - total))
+                        if not chunk:
+                            break
+                        chunks.append(chunk)
+                        total += len(chunk)
+                    data = b"".join(chunks)
                     if len(data) > max_bytes:
                         data = data[:max_bytes]
                     response = ("ok", status, resp_headers, data, normalized)

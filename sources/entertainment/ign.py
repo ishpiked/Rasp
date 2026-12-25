@@ -14,6 +14,7 @@ CACHE_TTL = 300
 FEED_TTL = 300
 FEED_PAGES = 5
 FEED_BUDGET_S = 3
+_FEED_EXECUTOR = ThreadPoolExecutor(max_workers=3, thread_name_prefix="ign-feed")
 MAX_BYTES = 800000
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36",
@@ -206,21 +207,19 @@ def _get_feed():
         items = []
         seen = set()
         pages = [[] for _ in range(FEED_PAGES)]
-        ex = ThreadPoolExecutor(max_workers=FEED_PAGES)
+        futs = {_FEED_EXECUTOR.submit(_fetch_page, i): i for i in range(FEED_PAGES)}
+        deadline = time() + FEED_BUDGET_S
         try:
-            futs = {ex.submit(_fetch_page, i): i for i in range(FEED_PAGES)}
-            try:
-                for fut in as_completed(futs, timeout=FEED_BUDGET_S):
-                    try:
-                        pages[futs[fut]] = fut.result()
-                    except Exception:
-                        pass
-            except Exception:
-                # Budget exceeded: keep pages that finished, ignore stalled ones.
-                pass
-        finally:
-            # Don't block on stalled page fetches; they time out on their own.
-            ex.shutdown(wait=False, cancel_futures=True)
+            for fut in as_completed(futs, timeout=max(0.1, deadline - time())):
+                try:
+                    pages[futs[fut]] = fut.result()
+                except Exception:
+                    pass
+        except Exception:
+            pass
+        for fut in futs:
+            if not fut.done():
+                fut.cancel()
         for batch in pages:
             for it in batch:
                 if it["url"] in seen:

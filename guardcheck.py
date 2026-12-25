@@ -3,6 +3,8 @@ import os
 import socket
 import ssl
 import sys
+import threading
+import time
 import unittest
 from unittest import mock
 
@@ -205,7 +207,7 @@ class FetchTests(unittest.TestCase):
     def test_redirect_to_disallowed_host_blocked_before_connect(self):
         dns_calls = []
 
-        def fake_dns(host, port, type=socket.SOCK_STREAM):
+        def fake_dns(host, port, *args, **kwargs):
             dns_calls.append(host)
             return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", port))]
 
@@ -293,6 +295,187 @@ class CacheLimitTests(unittest.TestCase):
         total = sum(len(str(v)) for v in cache2.values())
         self.assertLessEqual(len(cache2), 5)
         self.assertLessEqual(total, 3000)
+
+
+class DeadlineAndResolverTests(unittest.TestCase):
+    def test_stalled_dns_raises_deadline_and_releases_slot(self):
+        # wait for any leftover slots from other tests
+        for _ in range(50):
+            if guard._DNS_SLOTS._value >= guard.DNS_MAX_INFLIGHT:
+                break
+            time.sleep(0.05)
+        start = guard._DNS_SLOTS._value
+        def slow_getaddrinfo(*a, **k):
+            time.sleep(0.2)
+            return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 80))]
+        with mock.patch("guard.socket.getaddrinfo", side_effect=slow_getaddrinfo):
+            t0 = time.time()
+            with self.assertRaises(guard.URLError):
+                guard._resolve_public("example.com", 80, deadline=time.monotonic() + 0.05)
+            elapsed = time.time() - t0
+        self.assertLess(elapsed, 0.2)
+        # slot was not released immediately on timeout; wait for actual completion
+        for _ in range(40):
+            if guard._DNS_SLOTS._value >= start:
+                break
+            time.sleep(0.05)
+        self.assertEqual(guard._DNS_SLOTS._value, start)
+
+    def test_slow_upstream_body_hits_absolute_deadline(self):
+        class SlowResp:
+            status = 200
+            def getheaders(self): return [("content-type","text/plain")]
+            def read(self, n=-1):
+                time.sleep(0.2)
+                return b"x" * min(n, 1024)
+        class SlowConn(FakeConn):
+            def getresponse(self):
+                return SlowResp()
+        fake_infos = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 80))]
+        with mock.patch("guard.socket.getaddrinfo", return_value=fake_infos), \
+             mock.patch("guard._HTTPConn", side_effect=lambda *a, **k: SlowConn(*a, **k)):
+            t0 = time.time()
+            with self.assertRaises(Exception):
+                guard.fetch("http://example.com/slow", timeout=0.3, allow_any_public_host=True)
+            elapsed = time.time() - t0
+        self.assertLess(elapsed, 2.0)
+
+    def test_dns_slot_bounded_under_stalls(self):
+        # wait for leftover slots
+        for _ in range(50):
+            if guard._DNS_SLOTS._value >= guard.DNS_MAX_INFLIGHT:
+                break
+            time.sleep(0.05)
+        start = guard._DNS_SLOTS._value
+        def hang(*a, **k):
+            time.sleep(0.4)
+            return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 80))]
+        errors = []
+        def worker():
+            try:
+                guard._resolve_public("example.com", 80, deadline=time.monotonic() + 0.05)
+            except Exception as e:
+                errors.append(str(e))
+        with mock.patch("guard.socket.getaddrinfo", side_effect=hang):
+            threads = [threading.Thread(target=worker) for _ in range(30)]
+            for t in threads: t.start()
+            for t in threads: t.join(timeout=3)
+        # all returned quickly with errors (deadline/busy), none hung forever
+        self.assertEqual(len(errors), 30)
+        for _ in range(60):
+            if guard._DNS_SLOTS._value >= start:
+                break
+            time.sleep(0.05)
+        self.assertEqual(guard._DNS_SLOTS._value, start)
+
+
+class SearchCoalesceTests(unittest.TestCase):
+    def test_concurrent_distinct_searches_bounded_and_complete(self):
+        import find
+        lock = threading.Lock()
+        calls = []
+        def make(name):
+            def _fn(q, per, offset):
+                with lock: calls.append((name, q))
+                time.sleep(0.05)
+                return {"items":[{"title":f"{q}-{name}","url":f"https://{name}.example/1","description":"d"}]}
+            return _fn
+        orig_sources = list(find.SEARCH_SOURCES)
+        try:
+            find.SEARCH_SOURCES[:] = [(f"s{i}", make(f"s{i}")) for i in range(6)]
+            results = {}
+            errs = []
+            def run(q):
+                try:
+                    results[q] = find.search(q, 2, 0)
+                except Exception as e:
+                    errs.append(e)
+            threads = [threading.Thread(target=run, args=(f"q{i}",)) for i in range(6)]
+            for t in threads: t.start()
+            for t in threads: t.join(timeout=10)
+            self.assertFalse(errs)
+            self.assertEqual(len(results), 6)
+            for q, r in results.items():
+                self.assertIn("items", r)
+                self.assertEqual(r["query"], q)
+        finally:
+            find.SEARCH_SOURCES[:] = orig_sources
+
+    def test_identical_searches_coalesced(self):
+        import find
+        lock = threading.Lock()
+        counter = {"n": 0}
+        def fake(q, per, offset):
+            with lock: counter["n"] += 1
+            time.sleep(0.1)
+            return {"items":[{"title":"t","url":"https://s.example/1","description":"d"}]}
+        orig_sources = list(find.SEARCH_SOURCES)
+        try:
+            find.SEARCH_SOURCES[:] = [("s1", fake)]
+            results = []
+            def run():
+                results.append(find.search("samequery", 2, 0))
+            threads = [threading.Thread(target=run) for _ in range(8)]
+            for t in threads: t.start()
+            for t in threads: t.join(timeout=10)
+            self.assertEqual(len(results), 8)
+            # Coalesced: one leader execution, not 8.
+            self.assertEqual(counter["n"], 1)
+        finally:
+            find.SEARCH_SOURCES[:] = orig_sources
+
+
+class AdmissionTests(unittest.IsolatedAsyncioTestCase):
+    async def test_cancelled_request_keeps_slot_until_worker_done(self):
+        import asyncio
+        for m in list(sys.modules):
+            if m == "main" or m.startswith("sources"):
+                del sys.modules[m]
+        os.environ["RASP_API_KEY"] = "test-key-0123456789abcdef0123456789abcdef0123456789abcdef0123456789ab"
+        import main
+        # reset state
+        with main._pending_lock:
+            main._pending = 0
+        main._slots = asyncio.Semaphore(main.MAX_WORKERS)
+
+        started = threading.Event()
+        release = threading.Event()
+        def slow():
+            started.set()
+            release.wait(timeout=2)
+            return {"ok": True}
+
+        task = asyncio.create_task(main._run_blocking(slow))
+        await asyncio.sleep(0.05)
+        self.assertTrue(started.is_set())
+        # cancel the awaiting request while worker is still running
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+        # worker still running: slot should still be occupied
+        slots = main._slots
+        self.assertLess(slots._value, main.MAX_WORKERS)
+        release.set()
+        await asyncio.sleep(0.1)
+        self.assertEqual(slots._value, main.MAX_WORKERS)
+
+    async def test_pending_limit_bounded(self):
+        import asyncio
+        for m in list(sys.modules):
+            if m == "main" or m.startswith("sources"):
+                del sys.modules[m]
+        os.environ["RASP_API_KEY"] = "test-key-0123456789abcdef0123456789abcdef0123456789abcdef0123456789ab"
+        import main
+        with main._pending_lock:
+            main._pending = main.MAX_PENDING
+        try:
+            with self.assertRaises(main._BusyError):
+                await main._run_blocking(lambda: None)
+        finally:
+            with main._pending_lock:
+                main._pending = 0
 
 
 class AdapterCoverageTests(unittest.TestCase):

@@ -285,5 +285,5 @@ def scrape(link=None, query=None, limit=10, offset=0, topic=None):
         should_cache = False
     if should_cache:
         with _LOCK:
-            _CACHE[key] = (now, data)
+            guard.cache_put(_CACHE, key, (now, data), 256)
     return data

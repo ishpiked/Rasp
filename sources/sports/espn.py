@@ -1002,7 +1002,7 @@ def scrape(link=None, query=None, limit=10, offset=0, topic=None):
     if _is_match(source):
         data = _match(source, html)
         with _LOCK:
-            _CACHE[key] = (now, data)
+            guard.cache_put(_CACHE, key, (now, data), 256)
         return data
 
     if _is_scoreboard(source):
@@ -1012,7 +1012,7 @@ def scrape(link=None, query=None, limit=10, offset=0, topic=None):
             data["matches"] = [m for m in data["matches"] if needle in (m.get("title","" ).lower() + " " + m.get("url","" ).lower())][:limit]
             data["count"] = len(data["matches"])
         with _LOCK:
-            _CACHE[key] = (now, data)
+            guard.cache_put(_CACHE, key, (now, data), 256)
         return data
 
     if _is_story(source):
@@ -1020,26 +1020,26 @@ def scrape(link=None, query=None, limit=10, offset=0, topic=None):
         parser.feed(html)
         data = _article(source, parser)
         with _LOCK:
-            _CACHE[key] = (now, data)
+            guard.cache_put(_CACHE, key, (now, data), 256)
         return data
 
     if _is_standings(source):
         data = _standings(source, html)
         with _LOCK:
-            _CACHE[key] = (now, data)
+            guard.cache_put(_CACHE, key, (now, data), 256)
         return data
 
     if _is_stats(source):
         data = _stats_page(source, html)
         with _LOCK:
-            _CACHE[key] = (now, data)
+            guard.cache_put(_CACHE, key, (now, data), 256)
         return data
 
     # schedule/teams/generic ESPN pages - try generic structured extraction
     if _is_schedule(source) or _is_teams(source) or "/team/" in urlparse(source).path or "/leagues" in urlparse(source).path:
         data = _generic_espn(source, html)
         with _LOCK:
-            _CACHE[key] = (now, data)
+            guard.cache_put(_CACHE, key, (now, data), 256)
         return data
 
     parser = _Parser()
@@ -1050,7 +1050,7 @@ def scrape(link=None, query=None, limit=10, offset=0, topic=None):
         generic = _generic_espn(source, html)
         if generic.get("data"):
             with _LOCK:
-                _CACHE[key] = (now, generic)
+                guard.cache_put(_CACHE, key, (now, generic), 256)
             return generic
     data = {
         "source": source,
@@ -1062,5 +1062,5 @@ def scrape(link=None, query=None, limit=10, offset=0, topic=None):
         "items": window,
     }
     with _LOCK:
-        _CACHE[key] = (now, data)
+        guard.cache_put(_CACHE, key, (now, data), 256)
     return data

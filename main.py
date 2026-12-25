@@ -11,7 +11,9 @@ if not sys.dont_write_bytecode:
 
 import asyncio
 import re
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from hmac import compare_digest
 from urllib.error import HTTPError, URLError
 
@@ -49,6 +51,76 @@ BLOCKED_TEXT = "eeh hee cheeky boy"
 STARTED_AT = time.time()
 NO_STORE = {"Cache-Control": "private, no-store"}
 
+# Shared bounded executor (no per-request pools).
+EXECUTOR = ThreadPoolExecutor(max_workers=8, thread_name_prefix="rasp")
+MAX_INFLIGHT = 8
+MAX_QUEUE_WAIT_S = 0.5
+_inflight = None
+_inflight_lock = threading.Lock()
+
+# Lightweight per-IP rate limit (best-effort per process).
+RATE_LIMIT = 120
+RATE_WINDOW_S = 60
+_rate = {}
+_rate_lock = threading.Lock()
+
+
+class _BusyError(Exception):
+    pass
+
+
+def _get_inflight():
+    global _inflight
+    if _inflight is None:
+        with _inflight_lock:
+            if _inflight is None:
+                _inflight = asyncio.Semaphore(MAX_INFLIGHT)
+    return _inflight
+
+
+def _client_ip(request: Request) -> str:
+    fwd = (request.headers.get("x-forwarded-for") or "").split(",")[0].strip()
+    if fwd:
+        return fwd[:120]
+    client = getattr(request, "client", None)
+    host = getattr(client, "host", "") if client else ""
+    return (host or "unknown")[:120]
+
+
+def _allow_request(ip: str) -> bool:
+    now = time.time()
+    window = int(now // RATE_WINDOW_S)
+    with _rate_lock:
+        # Bound memory: drop stale windows.
+        if len(_rate) > 4096:
+            stale = [k for k, v in _rate.items() if v[0] != window]
+            for k in stale:
+                _rate.pop(k, None)
+            if len(_rate) > 4096:
+                _rate.clear()
+        key = (ip, window)
+        cur = _rate.get(key)
+        if cur is None:
+            _rate[key] = (window, 1)
+            return True
+        if cur[1] >= RATE_LIMIT:
+            return False
+        _rate[key] = (window, cur[1] + 1)
+        return True
+
+
+async def _run_blocking(fn, *args):
+    sem = _get_inflight()
+    try:
+        await asyncio.wait_for(sem.acquire(), timeout=MAX_QUEUE_WAIT_S)
+    except Exception:
+        raise _BusyError()
+    try:
+        loop = asyncio.get_running_loop()
+        return await loop.run_in_executor(EXECUTOR, fn, *args)
+    finally:
+        sem.release()
+
 
 def _json(content, started, status_code=200, headers=None):
     # Every error/fallback response is the blocked text, never error JSON.
@@ -75,6 +147,11 @@ async def _validation_exception_handler(request, exc):
     return PlainTextResponse(BLOCKED_TEXT, status_code=422, headers=NO_STORE)
 
 
+@app.exception_handler(_BusyError)
+async def _busy_handler(request, exc):
+    return JSONResponse(content={"error": "server busy"}, status_code=429, headers={**NO_STORE, "Retry-After": "1"})
+
+
 @app.get("/{path:path}")
 async def read_root(
     request: Request,
@@ -87,6 +164,13 @@ async def read_root(
     offset: str = "0",
 ):
     started = time.perf_counter()
+    ip = _client_ip(request)
+    if not _allow_request(ip):
+        return JSONResponse(
+            content={"error": "rate limit exceeded", "latency_ms": round((time.perf_counter() - started) * 1000, 2)},
+            status_code=429,
+            headers={**NO_STORE, "Retry-After": str(RATE_WINDOW_S)},
+        )
     # Support params embedded in path when '?' was omitted (e.g. /search=china&limit=1&key=...)
     if "&" in path:
         raw = path
@@ -168,13 +252,15 @@ async def read_root(
             topic = topic or parts[1]
         src = link or "https://www.bbc.com/"
         try:
-            data = await asyncio.to_thread(bbc.scrape, src, term, limit, offset, topic)
+            data = await _run_blocking(bbc.scrape, src, term, limit, offset, topic)
         except ValueError as exc:
             return _json({"error": str(exc)}, started, status_code=400)
         except HTTPError as exc:
             return _json({"error": f"upstream unavailable ({exc.code})", "status": exc.code}, started, status_code=200)
         except URLError as exc:
             return _json({"error": f"upstream unavailable ({getattr(exc, 'reason', exc)})"}, started, status_code=200)
+        except _BusyError:
+            raise
         except Exception as exc:
             return _json({"error": str(exc)}, started, status_code=502)
         return _json(data, started)
@@ -185,13 +271,15 @@ async def read_root(
             term = term or parts[2]
         src = link or "https://en.wikipedia.org/wiki/Main_Page"
         try:
-            data = await asyncio.to_thread(wiki.scrape, src, term, limit, offset)
+            data = await _run_blocking(wiki.scrape, src, term, limit, offset)
         except ValueError as exc:
             return _json({"error": str(exc)}, started, status_code=400)
         except HTTPError as exc:
             return _json({"error": f"upstream unavailable ({exc.code})", "status": exc.code}, started, status_code=200)
         except URLError as exc:
             return _json({"error": f"upstream unavailable ({getattr(exc, 'reason', exc)})"}, started, status_code=200)
+        except _BusyError:
+            raise
         except Exception as exc:
             return _json({"error": str(exc)}, started, status_code=502)
         return _json(data, started)
@@ -209,13 +297,15 @@ async def read_root(
         elif len(parts) == 2 and parts[1] != "":
             topic = topic or parts[1]
         try:
-            data = await asyncio.to_thread(espn.scrape, src, term, limit, offset, topic)
+            data = await _run_blocking(espn.scrape, src, term, limit, offset, topic)
         except ValueError as exc:
             return _json({"error": str(exc)}, started, status_code=400)
         except HTTPError as exc:
             return _json({"error": f"upstream unavailable ({exc.code})", "status": exc.code}, started, status_code=200)
         except URLError as exc:
             return _json({"error": f"upstream unavailable ({getattr(exc, 'reason', exc)})"}, started, status_code=200)
+        except _BusyError:
+            raise
         except Exception as exc:
             return _json({"error": str(exc)}, started, status_code=502)
         return _json(data, started)
@@ -229,13 +319,15 @@ async def read_root(
             topic = topic or parts[1]
         src = link or "https://www.aljazeera.com/"
         try:
-            data = await asyncio.to_thread(aljazeera.scrape, src, term, limit, offset, topic)
+            data = await _run_blocking(aljazeera.scrape, src, term, limit, offset, topic)
         except ValueError as exc:
             return _json({"error": str(exc)}, started, status_code=400)
         except HTTPError as exc:
             return _json({"error": f"upstream unavailable ({exc.code})", "status": exc.code}, started, status_code=200)
         except URLError as exc:
             return _json({"error": f"upstream unavailable ({getattr(exc, 'reason', exc)})"}, started, status_code=200)
+        except _BusyError:
+            raise
         except Exception as exc:
             return _json({"error": str(exc)}, started, status_code=502)
         return _json(data, started)
@@ -249,13 +341,15 @@ async def read_root(
             topic = topic or parts[1]
         src = link or "https://www.dw.com/en/"
         try:
-            data = await asyncio.to_thread(dw.scrape, src, term, limit, offset, topic)
+            data = await _run_blocking(dw.scrape, src, term, limit, offset, topic)
         except ValueError as exc:
             return _json({"error": str(exc)}, started, status_code=400)
         except HTTPError as exc:
             return _json({"error": f"upstream unavailable ({exc.code})", "status": exc.code}, started, status_code=200)
         except URLError as exc:
             return _json({"error": f"upstream unavailable ({getattr(exc, 'reason', exc)})"}, started, status_code=200)
+        except _BusyError:
+            raise
         except Exception as exc:
             return _json({"error": str(exc)}, started, status_code=502)
         return _json(data, started)
@@ -269,13 +363,15 @@ async def read_root(
             topic = topic or parts[1]
         src = link or "https://www.theguardian.com/"
         try:
-            data = await asyncio.to_thread(guardian.scrape, src, term, limit, offset, topic)
+            data = await _run_blocking(guardian.scrape, src, term, limit, offset, topic)
         except ValueError as exc:
             return _json({"error": str(exc)}, started, status_code=400)
         except HTTPError as exc:
             return _json({"error": f"upstream unavailable ({exc.code})", "status": exc.code}, started, status_code=200)
         except URLError as exc:
             return _json({"error": f"upstream unavailable ({getattr(exc, 'reason', exc)})"}, started, status_code=200)
+        except _BusyError:
+            raise
         except Exception as exc:
             return _json({"error": str(exc)}, started, status_code=502)
         return _json(data, started)
@@ -289,13 +385,15 @@ async def read_root(
             topic = topic or parts[1]
         src = link or "https://www.cbr.com/"
         try:
-            data = await asyncio.to_thread(cbr.scrape, src, term, limit, offset, topic)
+            data = await _run_blocking(cbr.scrape, src, term, limit, offset, topic)
         except ValueError as exc:
             return _json({"error": str(exc)}, started, status_code=400)
         except HTTPError as exc:
             return _json({"error": f"upstream unavailable ({exc.code})", "status": exc.code}, started, status_code=200)
         except URLError as exc:
             return _json({"error": f"upstream unavailable ({getattr(exc, 'reason', exc)})"}, started, status_code=200)
+        except _BusyError:
+            raise
         except Exception as exc:
             return _json({"error": str(exc)}, started, status_code=502)
         return _json(data, started)
@@ -309,13 +407,15 @@ async def read_root(
             topic = topic or parts[1]
         src = link or "https://gamerant.com/"
         try:
-            data = await asyncio.to_thread(gamerant.scrape, src, term, limit, offset, topic)
+            data = await _run_blocking(gamerant.scrape, src, term, limit, offset, topic)
         except ValueError as exc:
             return _json({"error": str(exc)}, started, status_code=400)
         except HTTPError as exc:
             return _json({"error": f"upstream unavailable ({exc.code})", "status": exc.code}, started, status_code=200)
         except URLError as exc:
             return _json({"error": f"upstream unavailable ({getattr(exc, 'reason', exc)})"}, started, status_code=200)
+        except _BusyError:
+            raise
         except Exception as exc:
             return _json({"error": str(exc)}, started, status_code=502)
         return _json(data, started)
@@ -329,13 +429,15 @@ async def read_root(
             topic = topic or parts[1]
         src = link or "https://www.nme.com/"
         try:
-            data = await asyncio.to_thread(nme.scrape, src, term, limit, offset, topic)
+            data = await _run_blocking(nme.scrape, src, term, limit, offset, topic)
         except ValueError as exc:
             return _json({"error": str(exc)}, started, status_code=400)
         except HTTPError as exc:
             return _json({"error": f"upstream unavailable ({exc.code})", "status": exc.code}, started, status_code=200)
         except URLError as exc:
             return _json({"error": f"upstream unavailable ({getattr(exc, 'reason', exc)})"}, started, status_code=200)
+        except _BusyError:
+            raise
         except Exception as exc:
             return _json({"error": str(exc)}, started, status_code=502)
         return _json(data, started)
@@ -349,13 +451,15 @@ async def read_root(
             topic = topic or parts[1]
         src = link or "https://www.ign.com/"
         try:
-            data = await asyncio.to_thread(ign.scrape, src, term, limit, offset, topic)
+            data = await _run_blocking(ign.scrape, src, term, limit, offset, topic)
         except ValueError as exc:
             return _json({"error": str(exc)}, started, status_code=400)
         except HTTPError as exc:
             return _json({"error": f"upstream unavailable ({exc.code})", "status": exc.code}, started, status_code=200)
         except URLError as exc:
             return _json({"error": f"upstream unavailable ({getattr(exc, 'reason', exc)})"}, started, status_code=200)
+        except _BusyError:
+            raise
         except Exception as exc:
             return _json({"error": str(exc)}, started, status_code=502)
         return _json(data, started)
@@ -364,13 +468,15 @@ async def read_root(
         term = search or query
         src = link or "https://telegram.org/blog"
         try:
-            data = await asyncio.to_thread(telegram.scrape, src, term, limit, offset)
+            data = await _run_blocking(telegram.scrape, src, term, limit, offset)
         except ValueError as exc:
             return _json({"error": str(exc)}, started, status_code=400)
         except HTTPError as exc:
             return _json({"error": f"upstream unavailable ({exc.code})", "status": exc.code}, started, status_code=200)
         except URLError as exc:
             return _json({"error": f"upstream unavailable ({getattr(exc, 'reason', exc)})"}, started, status_code=200)
+        except _BusyError:
+            raise
         except Exception as exc:
             return _json({"error": str(exc)}, started, status_code=502)
         return _json(data, started)
@@ -379,13 +485,15 @@ async def read_root(
         term = search or query
         src = link or "https://deepmind.google/blog/"
         try:
-            data = await asyncio.to_thread(deepmind.scrape, src, term, limit, offset)
+            data = await _run_blocking(deepmind.scrape, src, term, limit, offset)
         except ValueError as exc:
             return _json({"error": str(exc)}, started, status_code=400)
         except HTTPError as exc:
             return _json({"error": f"upstream unavailable ({exc.code})", "status": exc.code}, started, status_code=200)
         except URLError as exc:
             return _json({"error": f"upstream unavailable ({getattr(exc, 'reason', exc)})"}, started, status_code=200)
+        except _BusyError:
+            raise
         except Exception as exc:
             return _json({"error": str(exc)}, started, status_code=502)
         return _json(data, started)
@@ -394,13 +502,15 @@ async def read_root(
         term = search or query
         src = link or "https://openai.com/news/"
         try:
-            data = await asyncio.to_thread(openai_news.scrape, src, term, limit, offset)
+            data = await _run_blocking(openai_news.scrape, src, term, limit, offset)
         except ValueError as exc:
             return _json({"error": str(exc)}, started, status_code=400)
         except HTTPError as exc:
             return _json({"error": f"upstream unavailable ({exc.code})", "status": exc.code}, started, status_code=200)
         except URLError as exc:
             return _json({"error": f"upstream unavailable ({getattr(exc, 'reason', exc)})"}, started, status_code=200)
+        except _BusyError:
+            raise
         except Exception as exc:
             return _json({"error": str(exc)}, started, status_code=502)
         return _json(data, started)
@@ -409,13 +519,15 @@ async def read_root(
         term = search or query
         src = link or "https://techcrunch.com/"
         try:
-            data = await asyncio.to_thread(techcrunch.scrape, src, term, limit, offset)
+            data = await _run_blocking(techcrunch.scrape, src, term, limit, offset)
         except ValueError as exc:
             return _json({"error": str(exc)}, started, status_code=400)
         except HTTPError as exc:
             return _json({"error": f"upstream unavailable ({exc.code})", "status": exc.code}, started, status_code=200)
         except URLError as exc:
             return _json({"error": f"upstream unavailable ({getattr(exc, 'reason', exc)})"}, started, status_code=200)
+        except _BusyError:
+            raise
         except Exception as exc:
             return _json({"error": str(exc)}, started, status_code=502)
         return _json(data, started)
@@ -429,13 +541,15 @@ async def read_root(
             topic = topic or parts[1]
         src = link or "https://www.animenewsnetwork.com/"
         try:
-            data = await asyncio.to_thread(ann.scrape, src, term, limit, offset, topic)
+            data = await _run_blocking(ann.scrape, src, term, limit, offset, topic)
         except ValueError as exc:
             return _json({"error": str(exc)}, started, status_code=400)
         except HTTPError as exc:
             return _json({"error": f"upstream unavailable ({exc.code})", "status": exc.code}, started, status_code=200)
         except URLError as exc:
             return _json({"error": f"upstream unavailable ({getattr(exc, 'reason', exc)})"}, started, status_code=200)
+        except _BusyError:
+            raise
         except Exception as exc:
             return _json({"error": str(exc)}, started, status_code=502)
         return _json(data, started)
@@ -449,13 +563,15 @@ async def read_root(
             topic = topic or parts[1]
         src = link or "https://animecorner.me/"
         try:
-            data = await asyncio.to_thread(animecorner.scrape, src, term, limit, offset, topic)
+            data = await _run_blocking(animecorner.scrape, src, term, limit, offset, topic)
         except ValueError as exc:
             return _json({"error": str(exc)}, started, status_code=400)
         except HTTPError as exc:
             return _json({"error": f"upstream unavailable ({exc.code})", "status": exc.code}, started, status_code=200)
         except URLError as exc:
             return _json({"error": f"upstream unavailable ({getattr(exc, 'reason', exc)})"}, started, status_code=200)
+        except _BusyError:
+            raise
         except Exception as exc:
             return _json({"error": str(exc)}, started, status_code=502)
         return _json(data, started)
@@ -469,13 +585,15 @@ async def read_root(
             topic = topic or parts[1]
         src = link or "https://comicbook.com/"
         try:
-            data = await asyncio.to_thread(comicbook.scrape, src, term, limit, offset, topic)
+            data = await _run_blocking(comicbook.scrape, src, term, limit, offset, topic)
         except ValueError as exc:
             return _json({"error": str(exc)}, started, status_code=400)
         except HTTPError as exc:
             return _json({"error": f"upstream unavailable ({exc.code})", "status": exc.code}, started, status_code=200)
         except URLError as exc:
             return _json({"error": f"upstream unavailable ({getattr(exc, 'reason', exc)})"}, started, status_code=200)
+        except _BusyError:
+            raise
         except Exception as exc:
             return _json({"error": str(exc)}, started, status_code=502)
         return _json(data, started)
@@ -489,13 +607,15 @@ async def read_root(
             topic = topic or parts[1]
         src = link or "https://collider.com/"
         try:
-            data = await asyncio.to_thread(collider.scrape, src, term, limit, offset, topic)
+            data = await _run_blocking(collider.scrape, src, term, limit, offset, topic)
         except ValueError as exc:
             return _json({"error": str(exc)}, started, status_code=400)
         except HTTPError as exc:
             return _json({"error": f"upstream unavailable ({exc.code})", "status": exc.code}, started, status_code=200)
         except URLError as exc:
             return _json({"error": f"upstream unavailable ({getattr(exc, 'reason', exc)})"}, started, status_code=200)
+        except _BusyError:
+            raise
         except Exception as exc:
             return _json({"error": str(exc)}, started, status_code=502)
         return _json(data, started)
@@ -509,13 +629,15 @@ async def read_root(
             topic = topic or parts[1]
         src = link or "https://screenrant.com/"
         try:
-            data = await asyncio.to_thread(screenrant.scrape, src, term, limit, offset, topic)
+            data = await _run_blocking(screenrant.scrape, src, term, limit, offset, topic)
         except ValueError as exc:
             return _json({"error": str(exc)}, started, status_code=400)
         except HTTPError as exc:
             return _json({"error": f"upstream unavailable ({exc.code})", "status": exc.code}, started, status_code=200)
         except URLError as exc:
             return _json({"error": f"upstream unavailable ({getattr(exc, 'reason', exc)})"}, started, status_code=200)
+        except _BusyError:
+            raise
         except Exception as exc:
             return _json({"error": str(exc)}, started, status_code=502)
         return _json(data, started)
@@ -525,13 +647,15 @@ async def read_root(
         if len(parts) >= 2 and not term:
             term = parts[1]
         try:
-            data = await asyncio.to_thread(weather.scrape, link, term, limit, offset)
+            data = await _run_blocking(weather.scrape, link, term, limit, offset)
         except ValueError as exc:
             return _json({"error": str(exc)}, started, status_code=400)
         except HTTPError as exc:
             return _json({"error": f"upstream unavailable ({exc.code})", "status": exc.code}, started, status_code=200)
         except URLError as exc:
             return _json({"error": f"upstream unavailable ({getattr(exc, 'reason', exc)})"}, started, status_code=200)
+        except _BusyError:
+            raise
         except Exception as exc:
             return _json({"error": str(exc)}, started, status_code=502)
         return _json(data, started)
@@ -539,13 +663,15 @@ async def read_root(
     if path == "search" or path.startswith("search="):
         term = path.split("=", 1)[1] if path.startswith("search=") else (search or query)
         try:
-            data = await asyncio.to_thread(find.search, term, limit, offset)
+            data = await _run_blocking(find.search, term, limit, offset)
         except ValueError as exc:
             return _json({"error": str(exc)}, started, status_code=400)
         except HTTPError as exc:
             return _json({"error": f"upstream unavailable ({exc.code})", "status": exc.code}, started, status_code=200)
         except URLError as exc:
             return _json({"error": f"upstream unavailable ({getattr(exc, 'reason', exc)})"}, started, status_code=200)
+        except _BusyError:
+            raise
         except Exception as exc:
             return _json({"error": str(exc)}, started, status_code=502)
         return _json(data, started)
@@ -564,13 +690,15 @@ async def read_root(
         elif url and not url.startswith(("http://", "https://")):
             url = "https://" + url.lstrip("/")
         try:
-            data = await asyncio.to_thread(find.link, url)
+            data = await _run_blocking(find.link, url)
         except ValueError as exc:
             return _json({"error": str(exc)}, started, status_code=400)
         except HTTPError as exc:
             return _json({"error": f"upstream unavailable ({exc.code})", "status": exc.code}, started, status_code=200)
         except URLError as exc:
             return _json({"error": f"upstream unavailable ({getattr(exc, 'reason', exc)})"}, started, status_code=200)
+        except _BusyError:
+            raise
         except Exception as exc:
             return _json({"error": str(exc)}, started, status_code=502)
         return _json(data, started)

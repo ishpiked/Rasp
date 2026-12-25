@@ -158,5 +158,5 @@ def scrape(link=None, query=None, limit=10, offset=0, topic=None):
     else:
         items=_listing(p,needle,limit,offset)
         data={"source":source,"query":query or "","filter":topic,"limit":limit,"offset":offset,"count":len(items),"items":items}
-    with _LOCK: _CACHE[key]=(now,data)
+    with _LOCK: guard.cache_put(_CACHE, key, (now, data), 256)
     return data

@@ -50,7 +50,7 @@ def scrape(link=None, query=None, limit=10, offset=0):
     if not results:
         data = {"query": name, "error": "Location not found", "source": "https://open-meteo.com/"}
         with _LOCK:
-            _CACHE[key] = (now, data)
+            guard.cache_put(_CACHE, key, (now, data), 256)
         return data
 
     place = results[0]
@@ -99,5 +99,5 @@ def scrape(link=None, query=None, limit=10, offset=0):
         "daily": days,
     }
     with _LOCK:
-        _CACHE[key] = (now, data)
+        guard.cache_put(_CACHE, key, (now, data), 256)
     return data

@@ -176,5 +176,5 @@ def scrape(link=None, query=None, limit=10, offset=0):
         data = _article("https://en.wikipedia.org/wiki/Main_Page")
 
     with _LOCK:
-        _CACHE[key] = (now, data)
+        guard.cache_put(_CACHE, key, (now, data), 256)
     return data

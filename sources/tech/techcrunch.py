@@ -146,5 +146,5 @@ def scrape(link=None, query=None, limit=10, offset=0, topic=None):
     if isinstance(data, dict) and data.get("items") is not None and not data.get("items") and not data.get("error"):
         should_cache = False
     if should_cache:
-        with _LOCK: _CACHE[key]=(now,data)
+        with _LOCK: guard.cache_put(_CACHE, key, (now, data), 256)
     return data

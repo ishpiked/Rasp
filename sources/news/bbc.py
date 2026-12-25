@@ -323,7 +323,7 @@ def scrape(link=None, query=None, limit=10, offset=0, topic=None):
             "items": window,
         }
         with _LOCK:
-            _CACHE[key] = (now, data)
+            guard.cache_put(_CACHE, key, (now, data), 256)
         return data
 
     parser = _Parser()
@@ -365,7 +365,7 @@ def scrape(link=None, query=None, limit=10, offset=0, topic=None):
             "content": paragraphs,
         }
         with _LOCK:
-            _CACHE[key] = (now, data)
+            guard.cache_put(_CACHE, key, (now, data), 256)
         return data
 
     items = _collect_items(parser, needle)
@@ -380,5 +380,5 @@ def scrape(link=None, query=None, limit=10, offset=0, topic=None):
         "items": window,
     }
     with _LOCK:
-        _CACHE[key] = (now, data)
+        guard.cache_put(_CACHE, key, (now, data), 256)
     return data

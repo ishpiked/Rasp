@@ -396,6 +396,7 @@ def _score_item(item, query, now, position):
 
 
 SEARCH_BUDGET_S = 2.5
+_SEARCH_EXECUTOR = ThreadPoolExecutor(max_workers=6, thread_name_prefix="rasp-search")
 
 
 def _espn_search(q, per, offset):
@@ -513,21 +514,21 @@ def search(query, limit=10, offset=0):
             return (name, [])
 
     results = {}
-    ex = ThreadPoolExecutor(max_workers=len(SEARCH_SOURCES))
+    futs = { _SEARCH_EXECUTOR.submit(_run, name, fn): name for name, fn in SEARCH_SOURCES }
     try:
-        futs = {ex.submit(_run, name, fn): name for name, fn in SEARCH_SOURCES}
-        try:
-            for f in as_completed(futs, timeout=SEARCH_BUDGET_S):
-                try:
-                    name, items_list = f.result()
-                except Exception:
-                    continue
-                results[name] = items_list
-        except Exception:
-            # Budget exceeded: keep sources that finished, drop stalled ones.
-            pass
+        for f in as_completed(futs, timeout=SEARCH_BUDGET_S):
+            try:
+                name, items_list = f.result()
+            except Exception:
+                continue
+            results[name] = items_list
+    except Exception:
+        # Budget exceeded: keep sources that finished, drop stalled ones.
+        pass
     finally:
-        ex.shutdown(wait=False, cancel_futures=True)
+        for f in futs:
+            if not f.done():
+                f.cancel()
 
 
     now = datetime.now(timezone.utc)

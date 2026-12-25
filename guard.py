@@ -222,6 +222,14 @@ def _remaining(deadline):
     return left
 
 
+def cache_put(cache, key, value, max_items=256):
+    cache[key] = value
+    if len(cache) > max_items:
+        drop = len(cache) - max_items
+        for old_key in list(cache.keys())[:drop]:
+            cache.pop(old_key, None)
+
+
 def fetch(url, headers=None, timeout=10, max_bytes=2000000, allowed_hosts=None, allow_any_public_host=False, method="GET", body=None):
     current = url
     redirects = 0

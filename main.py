@@ -859,7 +859,7 @@ async def read_root(
             topic = topic or parts[2]
         elif len(parts) == 2 and parts[1] != "":
             topic = topic or parts[1]
-        src = link or "https://www.msf.org/"
+        src = link or "https://www.doctorswithoutborders.org/"
         try:
             data = await _run_blocking(msf.scrape, src, term, limit, offset, topic)
         except ValueError:

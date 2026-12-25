@@ -114,7 +114,7 @@ def _is_newshour(url):
 
 def _is_msf(url):
     host = (urlparse(url).hostname or "").lower()
-    return host == "msf.org" or host.endswith(".msf.org")
+    return host == "doctorswithoutborders.org" or host.endswith(".doctorswithoutborders.org")
 
 def _is_cointelegraph(url):
     host = (urlparse(url).hostname or "").lower()
@@ -615,7 +615,7 @@ SEARCH_SOURCES = [
     ("conversation", lambda q, per, offset: conversation.scrape("https://theconversation.com/global", q, per, offset)),
     ("thehill", lambda q, per, offset: thehill.scrape("https://thehill.com/", q, per, offset)),
     ("newshour", lambda q, per, offset: newshour.scrape("https://www.pbs.org/newshour/", q, per, offset)),
-    ("msf", lambda q, per, offset: msf.scrape("https://www.msf.org/", q, per, offset)),
+    ("msf", lambda q, per, offset: msf.scrape("https://www.doctorswithoutborders.org/", q, per, offset)),
     ("cointelegraph", lambda q, per, offset: cointelegraph.scrape("https://cointelegraph.com/", q, per, offset)),
     ("medicalxpress", lambda q, per, offset: medicalxpress.scrape("https://medicalxpress.com/", q, per, offset)),
     ("yahoosports", lambda q, per, offset: yahoosports.scrape("https://sports.yahoo.com/", q, per, offset)),

@@ -1,0 +1,2 @@
+# Local development only (not required on Vercel).
+uvicorn==0.54.0

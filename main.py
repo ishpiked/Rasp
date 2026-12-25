@@ -213,9 +213,11 @@ def _get_slots():
 
 
 def _client_ip(request: Request) -> str:
-    fwd = (request.headers.get("x-forwarded-for") or "").split(",")[0].strip()
-    if fwd:
-        return fwd[:120]
+    # Prefer platform-set single-IP headers; do not trust raw XFF (client-spoofable).
+    for name in ("x-real-ip", "x-vercel-forwarded-for"):
+        val = (request.headers.get(name) or "").strip()
+        if val:
+            return val.split(",")[0].strip()[:120]
     client = getattr(request, "client", None)
     host = getattr(client, "host", "") if client else ""
     return (host or "unknown")[:120]

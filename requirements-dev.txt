@@ -1,2 +1,5 @@
-# Local development only (not required on Vercel).
+# Local development only (not required on Vercel). Pinned.
+click==8.5.1
+h11==0.16.0
+typing_extensions==4.16.0
 uvicorn==0.54.0

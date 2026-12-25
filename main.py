@@ -35,7 +35,7 @@ from sources.entertainment import (
     nme,
     screenrant,
 )
-from sources.news import aljazeera, bbc, dw, guardian, telegram
+from sources.news import aljazeera, bbc, dw, guardian, hn, telegram
 from sources.reference import weather, wiki
 from sources.sports import espn
 from sources.tech import deepmind, techcrunch
@@ -44,7 +44,7 @@ from sources.tech import openai as openai_news
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, debug=False)
 _ROUTES = {"ann", "animecorner", "comicbook", "collider", "screenrant", 
     "bbc", "wiki", "espn", "aljazeera", "dw", "guardian", "cbr", "gamerant",
-    "ign", "nme", "telegram", "deepmind", "openai", "techcrunch", "weather",
+    "ign", "nme", "telegram", "hn", "deepmind", "openai", "techcrunch", "weather",
     "health", "docs", "redoc", "openapi.json",
 }
 API_KEY = os.environ.get("RASP_API_KEY", "")
@@ -573,6 +573,28 @@ async def read_root(
         src = link or "https://www.aljazeera.com/"
         try:
             data = await _run_blocking(aljazeera.scrape, src, term, limit, offset, topic)
+        except ValueError:
+            return _json({"error": "bad request"}, started, status_code=400)
+        except HTTPError as exc:
+            return _json({"error": "upstream unavailable", "status": exc.code}, started, status_code=200)
+        except URLError:
+            return _json({"error": "upstream unavailable"}, started, status_code=200)
+        except _BusyError:
+            raise
+        except Exception:
+            return _json({"error": "internal error"}, started, status_code=502)
+        return _json(data, started)
+
+    if parts and parts[0] == "hn":
+        term = search or query
+        topic = filter
+        if len(parts) >= 3 and parts[1] == "search":
+            topic = topic or parts[2]
+        elif len(parts) == 2 and parts[1] != "":
+            topic = topic or parts[1]
+        src = link or "https://hacker-news.firebaseio.com/"
+        try:
+            data = await _run_blocking(hn.scrape, src, term, limit, offset, topic)
         except ValueError:
             return _json({"error": "bad request"}, started, status_code=400)
         except HTTPError as exc:

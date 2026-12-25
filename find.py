@@ -20,7 +20,7 @@ from sources.entertainment import (
     nme,
     screenrant,
 )
-from sources.news import aljazeera, bbc, dw, guardian, telegram
+from sources.news import aljazeera, bbc, dw, guardian, hn, telegram
 from sources.reference import wiki
 from sources.sports import espn
 from sources.tech import deepmind, techcrunch
@@ -61,6 +61,11 @@ def _is_guardian(url):
 def _is_telegram(url):
     host = (urlparse(url).hostname or "").lower()
     return host == "telegram.org" or host.endswith(".telegram.org")
+
+
+def _is_hn(url):
+    host = (urlparse(url).hostname or "").lower()
+    return host == "hacker-news.firebaseio.com"
 
 
 def _is_deepmind(url):
@@ -480,6 +485,7 @@ SEARCH_SOURCES = [
     ("openai", lambda q, per, offset: openai_news.scrape("https://openai.com/news/", q, per, offset)),
     ("deepmind", lambda q, per, offset: deepmind.scrape("https://deepmind.google/blog/", q, per, offset)),
     ("telegram", lambda q, per, offset: telegram.scrape("https://telegram.org/blog", q, per, offset)),
+    ("hn", lambda q, per, offset: hn.scrape("https://hacker-news.firebaseio.com/", q, per, offset)),
     ("ann", lambda q, per, offset: ann.scrape("https://www.animenewsnetwork.com/", q, per, offset)),
     ("animecorner", lambda q, per, offset: animecorner.scrape("https://animecorner.me/", q, per, offset)),
     ("comicbook", lambda q, per, offset: comicbook.scrape("https://comicbook.com/", q, per, offset)),
@@ -716,6 +722,10 @@ def link(url):
     if _is_telegram(target):
         data = dict(telegram.scrape(target, "", 10, 0))
         data["source_type"] = "telegram"
+        return data
+    if _is_hn(target):
+        data = dict(hn.scrape(target, "", 10, 0))
+        data["source_type"] = "hn"
         return data
     if _is_deepmind(target):
         data = dict(deepmind.scrape(target, "", 10, 0))

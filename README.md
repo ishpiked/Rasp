@@ -42,6 +42,7 @@ Set `RASP_API_KEY` in the environment (required; requests fail closed when missi
 - `GET /screenrant` - scrapes ScreenRant. Supports `link`, `search`, `filter`/topic, `limit`, `offset`.
 - `GET /ign` - scrapes IGN. Supports `link`, `search`, `filter`/topic, `limit`, `offset`.
 - `GET /telegram` - scrapes Telegram blog. Supports `link`, `search`, `limit`, `offset`.
+- `GET /hn` - scrapes Hacker News (news.ycombinator.com via its official API). Supports `link`, `search`, `limit`, `offset`.
 - `GET /deepmind` - scrapes DeepMind blog (RSS). Supports `link`, `search`, `limit`, `offset`.
 - `GET /openai` - scrapes OpenAI news (RSS). Supports `link`, `search`, `limit`, `offset`.
 - `GET /techcrunch` - scrapes TechCrunch (RSS). Supports `link`, `search`, `limit`, `offset`.

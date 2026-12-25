@@ -47,25 +47,32 @@ _ROUTES = {"ann", "animecorner", "comicbook", "collider", "screenrant",
 API_KEY = os.environ.get("RASP_API_KEY", "")
 BLOCKED_TEXT = "eeh hee cheeky boy"
 STARTED_AT = time.time()
+NO_STORE = {"Cache-Control": "private, no-store"}
 
 
 def _json(content, started, status_code=200, headers=None):
     # Every error/fallback response is the blocked text, never error JSON.
     if isinstance(content, dict) and content.get("error"):
-        return PlainTextResponse(BLOCKED_TEXT, status_code=status_code)
+        return PlainTextResponse(BLOCKED_TEXT, status_code=status_code, headers=NO_STORE)
     if isinstance(content, dict):
         content = {**content, "latency_ms": round((time.perf_counter() - started) * 1000, 2)}
-    return JSONResponse(content=content, status_code=status_code, headers=headers)
+    merged = dict(NO_STORE)
+    if headers:
+        for k, v in headers.items():
+            if k.lower() == "cache-control":
+                continue
+            merged[k] = v
+    return JSONResponse(content=content, status_code=status_code, headers=merged)
 
 
 @app.exception_handler(_StarletteHTTPException)
 async def _http_exception_handler(request, exc):
-    return PlainTextResponse(BLOCKED_TEXT, status_code=exc.status_code)
+    return PlainTextResponse(BLOCKED_TEXT, status_code=exc.status_code, headers=NO_STORE)
 
 
 @app.exception_handler(RequestValidationError)
 async def _validation_exception_handler(request, exc):
-    return PlainTextResponse(BLOCKED_TEXT, status_code=422)
+    return PlainTextResponse(BLOCKED_TEXT, status_code=422, headers=NO_STORE)
 
 
 @app.get("/{path:path}")
@@ -136,11 +143,11 @@ async def read_root(
         if head == "health":
             ms = round((time.perf_counter() - started) * 1000, 2)
             uptime_s = round(time.time() - STARTED_AT, 2)
-            return JSONResponse(content={"message": "ok", "latency_ms": ms, "uptime_s": uptime_s})
+            return JSONResponse(content={"message": "ok", "latency_ms": ms, "uptime_s": uptime_s}, headers=NO_STORE)
         return _json({"message": "rasp is working"}, started)
 
     if head in ("docs", "redoc", "openapi.json"):
-        return PlainTextResponse(BLOCKED_TEXT, status_code=403)
+        return PlainTextResponse(BLOCKED_TEXT, status_code=403, headers=NO_STORE)
 
     given = request.headers.get("x-api-key")
     if not isinstance(given, str):
@@ -150,7 +157,7 @@ async def read_root(
     except (TypeError, ValueError):
         authorized = False
     if not authorized:
-        return PlainTextResponse(BLOCKED_TEXT, status_code=401)
+        return PlainTextResponse(BLOCKED_TEXT, status_code=401, headers=NO_STORE)
     if parts and parts[0] == "bbc":
         term = search or query
         topic = filter
@@ -170,7 +177,7 @@ async def read_root(
             return _json({"error": f"upstream unavailable ({getattr(exc, 'reason', exc)})"}, started, status_code=200)
         except Exception as exc:
             return _json({"error": str(exc)}, started, status_code=502)
-        return _json(data, started, headers={"Cache-Control": "public, s-maxage=300, stale-while-revalidate=3600"})
+        return _json(data, started)
 
     if parts and parts[0] == "wiki":
         term = search or query
@@ -187,7 +194,7 @@ async def read_root(
             return _json({"error": f"upstream unavailable ({getattr(exc, 'reason', exc)})"}, started, status_code=200)
         except Exception as exc:
             return _json({"error": str(exc)}, started, status_code=502)
-        return _json(data, started, headers={"Cache-Control": "public, s-maxage=300, stale-while-revalidate=3600"})
+        return _json(data, started)
 
     if parts and parts[0] == "espn":
         term = search or query
@@ -211,7 +218,7 @@ async def read_root(
             return _json({"error": f"upstream unavailable ({getattr(exc, 'reason', exc)})"}, started, status_code=200)
         except Exception as exc:
             return _json({"error": str(exc)}, started, status_code=502)
-        return _json(data, started, headers={"Cache-Control": "public, s-maxage=300, stale-while-revalidate=3600"})
+        return _json(data, started)
 
     if parts and parts[0] == "aljazeera":
         term = search or query
@@ -231,7 +238,7 @@ async def read_root(
             return _json({"error": f"upstream unavailable ({getattr(exc, 'reason', exc)})"}, started, status_code=200)
         except Exception as exc:
             return _json({"error": str(exc)}, started, status_code=502)
-        return _json(data, started, headers={"Cache-Control": "public, s-maxage=300, stale-while-revalidate=3600"})
+        return _json(data, started)
 
     if parts and parts[0] == "dw":
         term = search or query
@@ -251,7 +258,7 @@ async def read_root(
             return _json({"error": f"upstream unavailable ({getattr(exc, 'reason', exc)})"}, started, status_code=200)
         except Exception as exc:
             return _json({"error": str(exc)}, started, status_code=502)
-        return _json(data, started, headers={"Cache-Control": "public, s-maxage=300, stale-while-revalidate=3600"})
+        return _json(data, started)
 
     if parts and parts[0] == "guardian":
         term = search or query
@@ -271,7 +278,7 @@ async def read_root(
             return _json({"error": f"upstream unavailable ({getattr(exc, 'reason', exc)})"}, started, status_code=200)
         except Exception as exc:
             return _json({"error": str(exc)}, started, status_code=502)
-        return _json(data, started, headers={"Cache-Control": "public, s-maxage=300, stale-while-revalidate=3600"})
+        return _json(data, started)
 
     if parts and parts[0] == "cbr":
         term = search or query
@@ -291,7 +298,7 @@ async def read_root(
             return _json({"error": f"upstream unavailable ({getattr(exc, 'reason', exc)})"}, started, status_code=200)
         except Exception as exc:
             return _json({"error": str(exc)}, started, status_code=502)
-        return _json(data, started, headers={"Cache-Control": "public, s-maxage=300, stale-while-revalidate=3600"})
+        return _json(data, started)
 
     if parts and parts[0] == "gamerant":
         term = search or query
@@ -311,7 +318,7 @@ async def read_root(
             return _json({"error": f"upstream unavailable ({getattr(exc, 'reason', exc)})"}, started, status_code=200)
         except Exception as exc:
             return _json({"error": str(exc)}, started, status_code=502)
-        return _json(data, started, headers={"Cache-Control": "public, s-maxage=300, stale-while-revalidate=3600"})
+        return _json(data, started)
 
     if parts and parts[0] == "nme":
         term = search or query
@@ -331,7 +338,7 @@ async def read_root(
             return _json({"error": f"upstream unavailable ({getattr(exc, 'reason', exc)})"}, started, status_code=200)
         except Exception as exc:
             return _json({"error": str(exc)}, started, status_code=502)
-        return _json(data, started, headers={"Cache-Control": "public, s-maxage=300, stale-while-revalidate=3600"})
+        return _json(data, started)
 
     if parts and parts[0] == "ign":
         term = search or query
@@ -351,7 +358,7 @@ async def read_root(
             return _json({"error": f"upstream unavailable ({getattr(exc, 'reason', exc)})"}, started, status_code=200)
         except Exception as exc:
             return _json({"error": str(exc)}, started, status_code=502)
-        return _json(data, started, headers={"Cache-Control": "public, s-maxage=300, stale-while-revalidate=3600"})
+        return _json(data, started)
 
     if parts and parts[0] == "telegram":
         term = search or query
@@ -366,7 +373,7 @@ async def read_root(
             return _json({"error": f"upstream unavailable ({getattr(exc, 'reason', exc)})"}, started, status_code=200)
         except Exception as exc:
             return _json({"error": str(exc)}, started, status_code=502)
-        return _json(data, started, headers={"Cache-Control": "public, s-maxage=300, stale-while-revalidate=3600"})
+        return _json(data, started)
 
     if parts and parts[0] == "deepmind":
         term = search or query
@@ -381,7 +388,7 @@ async def read_root(
             return _json({"error": f"upstream unavailable ({getattr(exc, 'reason', exc)})"}, started, status_code=200)
         except Exception as exc:
             return _json({"error": str(exc)}, started, status_code=502)
-        return _json(data, started, headers={"Cache-Control": "public, s-maxage=300, stale-while-revalidate=3600"})
+        return _json(data, started)
 
     if parts and parts[0] == "openai":
         term = search or query
@@ -396,7 +403,7 @@ async def read_root(
             return _json({"error": f"upstream unavailable ({getattr(exc, 'reason', exc)})"}, started, status_code=200)
         except Exception as exc:
             return _json({"error": str(exc)}, started, status_code=502)
-        return _json(data, started, headers={"Cache-Control": "public, s-maxage=300, stale-while-revalidate=3600"})
+        return _json(data, started)
 
     if parts and parts[0] == "techcrunch":
         term = search or query
@@ -411,7 +418,7 @@ async def read_root(
             return _json({"error": f"upstream unavailable ({getattr(exc, 'reason', exc)})"}, started, status_code=200)
         except Exception as exc:
             return _json({"error": str(exc)}, started, status_code=502)
-        return _json(data, started, headers={"Cache-Control": "public, s-maxage=300, stale-while-revalidate=3600"})
+        return _json(data, started)
 
     if parts and parts[0] == "ann":
         term = search or query
@@ -431,7 +438,7 @@ async def read_root(
             return _json({"error": f"upstream unavailable ({getattr(exc, 'reason', exc)})"}, started, status_code=200)
         except Exception as exc:
             return _json({"error": str(exc)}, started, status_code=502)
-        return _json(data, started, headers={"Cache-Control": "public, s-maxage=300, stale-while-revalidate=3600"})
+        return _json(data, started)
 
     if parts and parts[0] == "animecorner":
         term = search or query
@@ -451,7 +458,7 @@ async def read_root(
             return _json({"error": f"upstream unavailable ({getattr(exc, 'reason', exc)})"}, started, status_code=200)
         except Exception as exc:
             return _json({"error": str(exc)}, started, status_code=502)
-        return _json(data, started, headers={"Cache-Control": "public, s-maxage=300, stale-while-revalidate=3600"})
+        return _json(data, started)
 
     if parts and parts[0] == "comicbook":
         term = search or query
@@ -471,7 +478,7 @@ async def read_root(
             return _json({"error": f"upstream unavailable ({getattr(exc, 'reason', exc)})"}, started, status_code=200)
         except Exception as exc:
             return _json({"error": str(exc)}, started, status_code=502)
-        return _json(data, started, headers={"Cache-Control": "public, s-maxage=300, stale-while-revalidate=3600"})
+        return _json(data, started)
 
     if parts and parts[0] == "collider":
         term = search or query
@@ -491,7 +498,7 @@ async def read_root(
             return _json({"error": f"upstream unavailable ({getattr(exc, 'reason', exc)})"}, started, status_code=200)
         except Exception as exc:
             return _json({"error": str(exc)}, started, status_code=502)
-        return _json(data, started, headers={"Cache-Control": "public, s-maxage=300, stale-while-revalidate=3600"})
+        return _json(data, started)
 
     if parts and parts[0] == "screenrant":
         term = search or query
@@ -511,7 +518,7 @@ async def read_root(
             return _json({"error": f"upstream unavailable ({getattr(exc, 'reason', exc)})"}, started, status_code=200)
         except Exception as exc:
             return _json({"error": str(exc)}, started, status_code=502)
-        return _json(data, started, headers={"Cache-Control": "public, s-maxage=300, stale-while-revalidate=3600"})
+        return _json(data, started)
 
     if parts and parts[0] == "weather":
         term = search or query
@@ -527,7 +534,7 @@ async def read_root(
             return _json({"error": f"upstream unavailable ({getattr(exc, 'reason', exc)})"}, started, status_code=200)
         except Exception as exc:
             return _json({"error": str(exc)}, started, status_code=502)
-        return _json(data, started, headers={"Cache-Control": "public, s-maxage=300, stale-while-revalidate=3600"})
+        return _json(data, started)
 
     if path == "search" or path.startswith("search="):
         term = path.split("=", 1)[1] if path.startswith("search=") else (search or query)
@@ -541,7 +548,7 @@ async def read_root(
             return _json({"error": f"upstream unavailable ({getattr(exc, 'reason', exc)})"}, started, status_code=200)
         except Exception as exc:
             return _json({"error": str(exc)}, started, status_code=502)
-        return _json(data, started, headers={"Cache-Control": "public, s-maxage=300, stale-while-revalidate=3600"})
+        return _json(data, started)
 
     if path == "link" or path.startswith("link="):
         url = path.split("=", 1)[1] if path.startswith("link=") else (link or search or query)
@@ -566,7 +573,7 @@ async def read_root(
             return _json({"error": f"upstream unavailable ({getattr(exc, 'reason', exc)})"}, started, status_code=200)
         except Exception as exc:
             return _json({"error": str(exc)}, started, status_code=502)
-        return _json(data, started, headers={"Cache-Control": "public, s-maxage=300, stale-while-revalidate=3600"})
+        return _json(data, started)
 
     return _json({"error": "Not found"}, started, status_code=404)
 

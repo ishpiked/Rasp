@@ -4,8 +4,8 @@ A minimal FastAPI project served with Uvicorn and deployable on Vercel.
 
 ## Auth
 
-All endpoints except `/` and `/health` require an API key. Pass it as `?key=YOUR_KEY` (or `x-api-key` header).
-Set your key with the `RASP_API_KEY` environment variable.
+All endpoints except `/` and `/health` require an API key. Send it only in the `X-API-Key` header.
+Set `RASP_API_KEY` in the environment (required; requests fail closed when missing/invalid).
 
 ## Endpoints
 
@@ -25,9 +25,9 @@ Set your key with the `RASP_API_KEY` environment variable.
 - `GET /search=<query>` — unified search (mixes BBC + Wikipedia results). Supports `limit` and `offset`.
 - `GET /link=<url>` — unified link scraper (auto-detects BBC/Wikipedia, or extracts generic pages). Use a scheme-less URL to avoid edge slash normalization (e.g. `/link=en.wikipedia.org/wiki/Von_Plotho`); `https://` is added automatically.
 - `GET /espn` - scrapes ESPN (espn.in) stories, scoreboards, and matches. Supports `link`, `search`, `filter`/topic, `limit`, `offset`.
-  - Stories: `/espn?limit=5&key=YOUR_KEY` or `/espn/football?limit=5&key=YOUR_KEY`
-  - Scoreboards: `/espn/football/scoreboard?key=YOUR_KEY`, `/espn/nba/scoreboard?key=YOUR_KEY`, `/espn/cricket/scores?key=YOUR_KEY`
-  - Match details (score/teams/summary/scorecard/commentary/stats when available): `/espn?link=<match-url>&key=YOUR_KEY` or `/link=<espn-match-url>&key=YOUR_KEY`
+  - Stories: `/espn?limit=5` or `/espn/football?limit=5` (send `X-API-Key` header)
+  - Scoreboards: `/espn/football/scoreboard`, `/espn/nba/scoreboard`, `/espn/cricket/scores`
+  - Match details (score/teams/summary/scorecard/commentary/stats when available): `/espn?link=<match-url>` or `/link=<espn-match-url>`
 
 - `GET /aljazeera` - scrapes Al Jazeera. Supports `link`, `search`, `filter`/topic, `limit`, `offset`.
 - `GET /dw` - scrapes DW (dw.com/en). Supports `link`, `search`, `filter`/topic, `limit`, `offset`.

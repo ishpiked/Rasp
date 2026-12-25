@@ -44,7 +44,7 @@ _ROUTES = {"ann", "animecorner", "comicbook", "collider", "screenrant",
     "ign", "nme", "telegram", "deepmind", "openai", "techcrunch", "weather",
     "health", "docs", "redoc", "openapi.json",
 }
-API_KEY = os.environ.get("RASP_API_KEY", "7050288267")
+API_KEY = os.environ.get("RASP_API_KEY", "")
 BLOCKED_TEXT = "eeh hee cheeky boy"
 STARTED_AT = time.time()
 
@@ -78,7 +78,6 @@ async def read_root(
     filter: str = "",
     limit: str = "10",
     offset: str = "0",
-    key: str = "",
 ):
     started = time.perf_counter()
     # Support params embedded in path when '?' was omitted (e.g. /search=china&limit=1&key=...)
@@ -100,8 +99,6 @@ async def read_root(
                     offset = int(v)
                 except Exception:
                     pass
-            elif k in ("key", "api_key"):
-                key = key or v
             elif k in ("search", "query", "q") and not search and not query:
                 search = v
             elif k == "link" and not link:
@@ -145,9 +142,15 @@ async def read_root(
     if head in ("docs", "redoc", "openapi.json"):
         return PlainTextResponse(BLOCKED_TEXT, status_code=403)
 
-    given = key or request.query_params.get("api_key") or request.headers.get("x-api-key") or ""
-    if not API_KEY or not compare_digest(given, API_KEY):
-        return PlainTextResponse(BLOCKED_TEXT, status_code=403)
+    given = request.headers.get("x-api-key")
+    if not isinstance(given, str):
+        given = ""
+    try:
+        authorized = bool(API_KEY) and compare_digest(given, API_KEY)
+    except (TypeError, ValueError):
+        authorized = False
+    if not authorized:
+        return PlainTextResponse(BLOCKED_TEXT, status_code=401)
     if parts and parts[0] == "bbc":
         term = search or query
         topic = filter

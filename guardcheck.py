@@ -17,6 +17,14 @@ class NormalizeTests(unittest.TestCase):
         self.assertEqual((host, port, scheme, path), ("example.com", 443, "https", "/path?q=1"))
         self.assertEqual(url, "https://example.com/path?q=1")
 
+    def test_ipv6_normalization_and_host_header(self):
+        url, host, port, scheme, path = guard.normalize_url("http://[2606:4700:4700::1111]/x?y=1", allow_any_public_host=True)
+        self.assertEqual(host, "2606:4700:4700::1111")
+        self.assertEqual(port, 80)
+        self.assertEqual(url, "http://[2606:4700:4700::1111]/x?y=1")
+        self.assertEqual(guard._format_host_header(host, port, scheme), "[2606:4700:4700::1111]")
+        self.assertEqual(guard._format_host_header(host, 8080, "http"), "[2606:4700:4700::1111]:8080")
+
     def test_rejects_scheme(self):
         with self.assertRaises(guard.UnsafeURLError):
             guard.normalize_url("ftp://example.com/x", allow_any_public_host=True)
@@ -34,10 +42,29 @@ class NormalizeTests(unittest.TestCase):
             guard.normalize_url("http://localhost/", allow_any_public_host=True)
 
     def test_rejects_non_public_ip_literal(self):
-        with self.assertRaises(guard.UnsafeURLError):
-            guard.normalize_url("http://127.0.0.1/", allow_any_public_host=True)
-        with self.assertRaises(guard.UnsafeURLError):
-            guard.normalize_url("http://169.254.169.254/latest/meta-data/", allow_any_public_host=True)
+        for url in [
+            "http://127.0.0.1/",
+            "http://169.254.169.254/latest/meta-data/",
+            "http://[::1]/",
+            "http://10.0.0.1/",
+        ]:
+            with self.subTest(url=url):
+                with self.assertRaises(guard.UnsafeURLError):
+                    guard.normalize_url(url, allow_any_public_host=True)
+
+    def test_rejects_unsafe_ipv6_transition_literals(self):
+        bad = [
+            "http://[::ffff:127.0.0.1]/",          # v4-mapped loopback
+            "http://[::ffff:8.8.8.8]/",            # v4-mapped public (transition form)
+            "http://[2002:7f00:1::]/",             # 6to4 embedding 127.0.0.1
+            "http://[2001:0000:4136:e378:8000:63bf:3fff:fdd2]/",  # teredo
+            "http://[64:ff9b::127.0.0.1]/",        # NAT64 well-known prefix
+            "http://[64:ff9b:1::127.0.0.1]/",      # NAT64 local prefix
+        ]
+        for url in bad:
+            with self.subTest(url=url):
+                with self.assertRaises(guard.UnsafeURLError):
+                    guard.normalize_url(url, allow_any_public_host=True)
 
     def test_allowlist_enforced(self):
         with self.assertRaises(guard.UnsafeURLError):
@@ -49,6 +76,18 @@ class NormalizeTests(unittest.TestCase):
 class ResolveTests(unittest.TestCase):
     def test_rejects_private_and_metadata(self):
         bad = ["127.0.0.1", "10.0.0.1", "192.168.1.2", "169.254.169.254", "::1", "fd00::1"]
+        for ip in bad:
+            with self.subTest(ip=ip):
+                self.assertFalse(guard._is_public_ip(ip))
+
+    def test_rejects_unsafe_ipv6_transition_addresses(self):
+        bad = [
+            "::ffff:127.0.0.1",  # mapped
+            "::ffff:8.8.8.8",    # mapped public (transition form rejected)
+            "2002:7f00:1::",     # 6to4
+            "2001:0000:4136:e378:8000:63bf:3fff:fdd2",  # teredo
+            "64:ff9b::7f00:1",   # NAT64
+        ]
         for ip in bad:
             with self.subTest(ip=ip):
                 self.assertFalse(guard._is_public_ip(ip))
@@ -89,6 +128,7 @@ class FakeResponse:
 
 class FakeConn:
     last = None
+    created = []
 
     def __init__(self, ip, port, timeout=None, context=None, hostname=None):
         self.ip = ip
@@ -98,8 +138,10 @@ class FakeConn:
         self.hostname = hostname
         self.requests = []
         self.closed = False
+        self.sock = mock.Mock()
         self._response = FakeResponse()
         FakeConn.last = self
+        FakeConn.created.append(self)
 
     def request(self, method, path, body=None, headers=None):
         self.requests.append((method, path, body, dict(headers or {})))
@@ -112,16 +154,23 @@ class FakeConn:
 
 
 class FetchTests(unittest.TestCase):
+    def setUp(self):
+        FakeConn.last = None
+        FakeConn.created = []
+
     def test_connects_to_validated_ip_preserves_host_and_sni(self):
         fake_infos = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 443))]
         conn = FakeConn("93.184.216.34", 443, hostname="example.com")
         conn._response = FakeResponse(200, {"content-type": "text/plain"}, b"hello")
-        with mock.patch("guard.socket.getaddrinfo", return_value=fake_infos), \
-             mock.patch("guard._HTTPSConn", return_value=conn), \
-             mock.patch("guard.ssl.create_default_context", return_value=object()):
+        ctx = object()
+        with mock.patch("guard.socket.getaddrinfo", return_value=fake_infos) as dns, \
+             mock.patch("guard._HTTPSConn", return_value=conn) as https_conn, \
+             mock.patch("guard.ssl.create_default_context", return_value=ctx):
             resp = guard.fetch("https://example.com/path", headers={"User-Agent": "x"}, allow_any_public_host=True)
         self.assertEqual(resp.status, 200)
         self.assertEqual(resp.read(), b"hello")
+        dns.assert_called_once()
+        https_conn.assert_called_once_with("93.184.216.34", 443, "example.com", ctx, mock.ANY)
         self.assertEqual(conn.ip, "93.184.216.34")
         self.assertEqual(conn.hostname, "example.com")
         method, path, body, headers = conn.requests[0]
@@ -129,6 +178,15 @@ class FetchTests(unittest.TestCase):
         self.assertEqual(path, "/path")
         self.assertEqual(headers["Host"], "example.com")
         self.assertTrue(conn.closed)
+
+    def test_dns_rebinding_private_resolution_never_connects(self):
+        fake_infos = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", 443))]
+        with mock.patch("guard.socket.getaddrinfo", return_value=fake_infos) as dns, \
+             mock.patch("guard._HTTPSConn") as https_conn:
+            with self.assertRaises(guard.UnsafeURLError):
+                guard.fetch("https://example.com/path", allow_any_public_host=True)
+        dns.assert_called_once()
+        https_conn.assert_not_called()
 
     def test_redirect_to_private_ip_blocked(self):
         fake_infos = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 80))]
@@ -138,6 +196,23 @@ class FetchTests(unittest.TestCase):
              mock.patch("guard._HTTPConn", return_value=conn):
             with self.assertRaises(guard.UnsafeURLError):
                 guard.fetch("http://example.com/start", allow_any_public_host=True)
+
+    def test_redirect_to_disallowed_host_blocked_before_connect(self):
+        dns_calls = []
+
+        def fake_dns(host, port, type=socket.SOCK_STREAM):
+            dns_calls.append(host)
+            return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", port))]
+
+        conn = FakeConn("93.184.216.34", 443, hostname="bbc.com")
+        conn._response = FakeResponse(302, {"location": "https://evil.com/x"}, b"")
+        with mock.patch("guard.socket.getaddrinfo", side_effect=fake_dns), \
+             mock.patch("guard._HTTPSConn", return_value=conn), \
+             mock.patch("guard.ssl.create_default_context", return_value=object()):
+            with self.assertRaises(guard.UnsafeURLError):
+                guard.fetch("https://www.bbc.com/start", allowed_hosts={"bbc.com"})
+        # DNS/connection happened only for allowed original host; redirect target rejected at validation.
+        self.assertEqual(dns_calls, ["www.bbc.com"])
 
     def test_redirect_limit(self):
         fake_infos = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 80))]
@@ -152,6 +227,38 @@ class FetchTests(unittest.TestCase):
             with self.assertRaises(guard.UnsafeURLError):
                 guard.fetch("http://example.com/start", allow_any_public_host=True)
 
+    def test_fallback_to_next_validated_ip(self):
+        fake_infos = [
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 443)),
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.35", 443)),
+        ]
+
+        def make_conn(ip, port, hostname, context, timeout):
+            c = FakeConn(ip, port, hostname=hostname, context=context, timeout=timeout)
+            if ip == "93.184.216.34":
+                c.request = mock.Mock(side_effect=OSError("connect fail"))
+            else:
+                c._response = FakeResponse(200, {"content-type": "text/plain"}, b"ok")
+            return c
+
+        with mock.patch("guard.socket.getaddrinfo", return_value=fake_infos), \
+             mock.patch("guard._HTTPSConn", side_effect=make_conn) as https_conn, \
+             mock.patch("guard.ssl.create_default_context", return_value=object()):
+            resp = guard.fetch("https://example.com/path", allow_any_public_host=True)
+        self.assertEqual(resp.read(), b"ok")
+        self.assertEqual([c.args[0] for c in https_conn.call_args_list], ["93.184.216.34", "93.184.216.35"])
+
+    def test_deadline_enforced(self):
+        # deadline already exceeded -> no DNS/connection attempts
+        ticks = iter([100.0, 101.0, 101.0, 101.0, 101.0, 101.0])
+        with mock.patch("guard.time.monotonic", side_effect=lambda: next(ticks, 101.0)), \
+             mock.patch("guard.socket.getaddrinfo") as dns, \
+             mock.patch("guard._HTTPConn") as http_conn:
+            with self.assertRaises(guard.URLError):
+                guard.fetch("http://example.com/", timeout=0.5, allow_any_public_host=True)
+        dns.assert_not_called()
+        http_conn.assert_not_called()
+
     def test_allowlist_blocks_redirect_to_other_host(self):
         fake_infos = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 443))]
         conn = FakeConn("93.184.216.34", 443, hostname="bbc.com")
@@ -163,9 +270,28 @@ class FetchTests(unittest.TestCase):
                 guard.fetch("https://www.bbc.com/start", allowed_hosts={"bbc.com"})
 
     def test_no_proxy_handlers_used(self):
-        # direct http.client connections are used; no urllib opener/proxy handler API exists in guard
         self.assertFalse(hasattr(guard, "build_opener"))
         self.assertFalse(hasattr(guard, "ProxyHandler"))
+
+
+class AdapterCoverageTests(unittest.TestCase):
+    def test_all_source_adapters_use_guard_allowlist(self):
+        root = os.path.join(os.path.dirname(__file__), "sources")
+        checked = 0
+        for dirpath, _dirs, files in os.walk(root):
+            for name in files:
+                if not name.endswith(".py") or name == "__init__.py":
+                    continue
+                path = os.path.join(dirpath, name)
+                with open(path, encoding="utf-8") as f:
+                    text = f.read()
+                if "def scrape(" not in text:
+                    continue
+                checked += 1
+                self.assertIn("import guard", text, path)
+                self.assertNotIn("urlopen(", text, path)
+                self.assertIn("allowed_hosts=", text, path)
+        self.assertGreaterEqual(checked, 20)
 
 
 if __name__ == "__main__":

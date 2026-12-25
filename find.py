@@ -23,7 +23,7 @@ from sources.entertainment import (
 from sources.news import aljazeera, bbc, dw, guardian, hn, telegram
 from sources.reference import wiki
 from sources.sports import espn
-from sources.tech import deepmind, techcrunch
+from sources.tech import deepmind, techcrunch, theverge, theregister, techradar, phoronix, androidauthority, tomshardware
 from sources.tech import openai as openai_news
 
 
@@ -66,6 +66,30 @@ def _is_telegram(url):
 def _is_hn(url):
     host = (urlparse(url).hostname or "").lower()
     return host == "hacker-news.firebaseio.com"
+def _is_theverge(url):
+    host = (urlparse(url).hostname or "").lower()
+    return host == "theverge.com" or host.endswith(".theverge.com")
+
+def _is_theregister(url):
+    host = (urlparse(url).hostname or "").lower()
+    return host == "theregister.com" or host.endswith(".theregister.com")
+
+def _is_techradar(url):
+    host = (urlparse(url).hostname or "").lower()
+    return host == "techradar.com" or host.endswith(".techradar.com")
+
+def _is_phoronix(url):
+    host = (urlparse(url).hostname or "").lower()
+    return host == "phoronix.com" or host.endswith(".phoronix.com")
+
+def _is_androidauthority(url):
+    host = (urlparse(url).hostname or "").lower()
+    return host == "androidauthority.com" or host.endswith(".androidauthority.com")
+
+def _is_tomshardware(url):
+    host = (urlparse(url).hostname or "").lower()
+    return host == "tomshardware.com" or host.endswith(".tomshardware.com")
+
 
 
 def _is_deepmind(url):
@@ -477,7 +501,13 @@ SEARCH_SOURCES = [
     ("guardian", lambda q, per, offset: guardian.scrape("https://www.theguardian.com/", q, per, offset)),
     ("dw", lambda q, per, offset: dw.scrape("https://www.dw.com/en/", q, per, offset)),
     ("wiki", lambda q, per, offset: wiki.scrape("https://en.wikipedia.org/wiki/Main_Page", q, per, offset) if q else {"items": []}),
-    ("techcrunch", lambda q, per, offset: techcrunch.scrape("https://techcrunch.com/", q, per, offset)),
+    ("techcrunch", lambda q, per, offset: techcrunch.scrape("https://techcrunch.com/", q, per, offset)),    ("theverge", lambda q, per, offset: theverge.scrape("https://www.theverge.com/", q, per, offset)),
+    ("theregister", lambda q, per, offset: theregister.scrape("https://theregister.com/", q, per, offset)),
+    ("techradar", lambda q, per, offset: techradar.scrape("https://www.techradar.com/", q, per, offset)),
+    ("phoronix", lambda q, per, offset: phoronix.scrape("https://www.phoronix.com/", q, per, offset)),
+    ("androidauthority", lambda q, per, offset: androidauthority.scrape("https://www.androidauthority.com/", q, per, offset)),
+    ("tomshardware", lambda q, per, offset: tomshardware.scrape("https://www.tomshardware.com/", q, per, offset)),
+
     ("ign", lambda q, per, offset: ign.scrape("https://www.ign.com/", q, per, offset)),
     ("gamerant", lambda q, per, offset: gamerant.scrape("https://gamerant.com/", q, per, offset)),
     ("nme", lambda q, per, offset: nme.scrape("https://www.nme.com/", q, per, offset)),
@@ -723,6 +753,36 @@ def link(url):
         data = dict(telegram.scrape(target, "", 10, 0))
         data["source_type"] = "telegram"
         return data
+    if _is_theverge(target):
+        data = dict(theverge.scrape(target, "", 10, 0))
+        data["source_type"] = "theverge"
+        return data
+
+    if _is_theregister(target):
+        data = dict(theregister.scrape(target, "", 10, 0))
+        data["source_type"] = "theregister"
+        return data
+
+    if _is_techradar(target):
+        data = dict(techradar.scrape(target, "", 10, 0))
+        data["source_type"] = "techradar"
+        return data
+
+    if _is_phoronix(target):
+        data = dict(phoronix.scrape(target, "", 10, 0))
+        data["source_type"] = "phoronix"
+        return data
+
+    if _is_androidauthority(target):
+        data = dict(androidauthority.scrape(target, "", 10, 0))
+        data["source_type"] = "androidauthority"
+        return data
+
+    if _is_tomshardware(target):
+        data = dict(tomshardware.scrape(target, "", 10, 0))
+        data["source_type"] = "tomshardware"
+        return data
+
     if _is_hn(target):
         data = dict(hn.scrape(target, "", 10, 0))
         data["source_type"] = "hn"

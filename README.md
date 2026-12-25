@@ -43,6 +43,12 @@ Set `RASP_API_KEY` in the environment (required; requests fail closed when missi
 - `GET /ign` - scrapes IGN. Supports `link`, `search`, `filter`/topic, `limit`, `offset`.
 - `GET /telegram` - scrapes Telegram blog. Supports `link`, `search`, `limit`, `offset`.
 - `GET /hn` - scrapes Hacker News (news.ycombinator.com via its official API). Supports `link`, `search`, `limit`, `offset`.
+- `GET /theverge` - scrapes The Verge (RSS/Atom feed). Supports `link`, `search`, `limit`, `offset`.
+- `GET /theregister` - scrapes The Register (RSS feed). Supports `link`, `search`, `limit`, `offset`.
+- `GET /techradar` - scrapes TechRadar (RSS feed). Supports `link`, `search`, `limit`, `offset`.
+- `GET /phoronix` - scrapes Phoronix (RSS feed). Supports `link`, `search`, `limit`, `offset`.
+- `GET /androidauthority` - scrapes Android Authority (RSS feed). Supports `link`, `search`, `limit`, `offset`.
+- `GET /tomshardware` - scrapes Tom's Hardware (RSS feed). Supports `link`, `search`, `limit`, `offset`.
 - `GET /deepmind` - scrapes DeepMind blog (RSS). Supports `link`, `search`, `limit`, `offset`.
 - `GET /openai` - scrapes OpenAI news (RSS). Supports `link`, `search`, `limit`, `offset`.
 - `GET /techcrunch` - scrapes TechCrunch (RSS). Supports `link`, `search`, `limit`, `offset`.

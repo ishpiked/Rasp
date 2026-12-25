@@ -5,8 +5,8 @@ from time import time
 from urllib.parse import urlparse
 import guard
 
-DEFAULT_URL = "https://www.unocha.org/"
-RSS_URL = "https://www.unocha.org/rss.xml"
+DEFAULT_URL = "https://www.doctorswithoutborders.org/"
+RSS_URL = "https://www.doctorswithoutborders.org/rss.xml"
 TIMEOUT = 10
 CACHE_TTL = 300
 MAX_BYTES = 800000
@@ -19,8 +19,8 @@ def _clean(url):
     url = (url or "").strip() or DEFAULT_URL
     p = urlparse(url)
     host = (p.hostname or "").lower()
-    if p.scheme not in ("http", "https") or not (host == "unocha.org" or host.endswith(".unocha.org")):
-        raise ValueError("link must be a unocha.org URL")
+    if p.scheme not in ("http", "https") or not (host == "doctorswithoutborders.org" or host.endswith(".doctorswithoutborders.org")):
+        raise ValueError("link must be a doctorswithoutborders.org URL")
     return url
 
 
@@ -42,7 +42,7 @@ def _parse_feed(xml):
 
 
 def _rss_items(needle, limit, offset):
-    xml = guard.fetch_text(RSS_URL, headers=HEADERS, timeout=TIMEOUT, max_bytes=2000000, allowed_hosts={"unocha.org"})
+    xml = guard.fetch_text(RSS_URL, headers=HEADERS, timeout=TIMEOUT, max_bytes=2000000, allowed_hosts={"doctorswithoutborders.org"})
     root = _parse_feed(xml)
     items = []
     for item in root.findall('.//item'):
@@ -54,22 +54,6 @@ def _rss_items(needle, limit, offset):
         if needle and needle not in title.lower() and needle not in desc.lower() and needle not in link.lower():
             continue
         items.append({"title": title, "url": link, "date": date, "description": desc[:300]})
-    if not items:
-        ns = {'a': 'http://www.w3.org/2005/Atom'}
-        for entry in root.findall('.//a:entry', ns) + root.findall('.//entry'):
-            title = (entry.findtext('a:title', default='', namespaces=ns) or entry.findtext('title') or '').strip()
-            link_el = entry.find("a:link[@rel='alternate']", ns)
-            if link_el is None:
-                link_el = entry.find('a:link', ns)
-            if link_el is None:
-                link_el = entry.find('link')
-            link = (link_el.get('href') if link_el is not None and link_el.get('href') else (entry.findtext('link') or '')).strip()
-            desc = (entry.findtext('a:summary', default='', namespaces=ns) or entry.findtext('summary') or '')
-            desc = ' '.join(re.sub('<[^>]+>', ' ', desc).split()).strip()
-            date = (entry.findtext('a:updated', default='', namespaces=ns) or entry.findtext('updated') or '').strip()
-            if needle and needle not in title.lower() and needle not in desc.lower() and needle not in link.lower():
-                continue
-            items.append({"title": title, "url": link, "date": date, "description": desc[:300]})
     return items[offset:offset + limit]
 
 

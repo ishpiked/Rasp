@@ -288,11 +288,11 @@ def test_new_science_source_validation():
 def test_new_bulk_source_validation():
     reset_limits()
     c = make_client()
-    for removed in ("eurekalert", "coindesk", "imf", "reliefweb"):
+    for removed in ("eurekalert", "coindesk", "imf", "reliefweb", "unocha"):
         assert removed not in main._ROUTES
     names = (
         "thehackernews", "securityweek", "krebs", "firstpost", "conversation", "thehill",
-        "newshour", "unocha", "cointelegraph", "medicalxpress", "yahoosports", "fred",
+        "newshour", "msf", "cointelegraph", "medicalxpress", "yahoosports", "fred",
         "worldbank", "owid", "fed", "boe", "who", "geonames",
     )
     for name in names:

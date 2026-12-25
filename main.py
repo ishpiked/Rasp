@@ -35,7 +35,7 @@ from sources.entertainment import (
     nme,
     screenrant,
 )
-from sources.news import aljazeera, bbc, dw, guardian, hn, telegram, sciencedaily, phys, nasa, quanta, thehackernews, securityweek, krebs, firstpost, conversation, thehill, newshour, unocha, cointelegraph, medicalxpress
+from sources.news import aljazeera, bbc, dw, guardian, hn, telegram, sciencedaily, phys, nasa, quanta, thehackernews, securityweek, krebs, firstpost, conversation, thehill, newshour, msf, cointelegraph, medicalxpress
 from sources.reference import weather, wiki, fred, worldbank, owid, fed, boe, who, geonames
 from sources.sports import espn, yahoosports
 from sources.tech import deepmind, techcrunch, theverge, theregister, techradar, phoronix, androidauthority, tomshardware
@@ -45,7 +45,7 @@ app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, debug=False)
 _ROUTES = {"ann", "animecorner", "comicbook", "collider", "screenrant", 
     "bbc", "wiki", "espn", "aljazeera", "dw", "guardian", "cbr", "gamerant",
     "ign", "nme", "telegram", "hn", "sciencedaily", "phys", "nasa", "quanta", "deepmind", "openai", "techcrunch",
-    "thehackernews", "securityweek", "krebs", "firstpost", "conversation", "thehill", "newshour", "unocha", "cointelegraph", "medicalxpress",
+    "thehackernews", "securityweek", "krebs", "firstpost", "conversation", "thehill", "newshour", "msf", "cointelegraph", "medicalxpress",
     "yahoosports", "fred", "worldbank", "owid", "fed", "boe", "who", "geonames",
     "theverge", "theregister", "techradar", "phoronix", "androidauthority", "tomshardware", "weather",
     "health", "docs", "redoc", "openapi.json",
@@ -852,16 +852,16 @@ async def read_root(
             return _json({"error": "internal error"}, started, status_code=502)
         return _json(data, started)
 
-    if parts and parts[0] == "unocha":
+    if parts and parts[0] == "msf":
         term = search or query
         topic = filter
         if len(parts) >= 3 and parts[1] == "search":
             topic = topic or parts[2]
         elif len(parts) == 2 and parts[1] != "":
             topic = topic or parts[1]
-        src = link or "https://www.unocha.org/"
+        src = link or "https://www.msf.org/"
         try:
-            data = await _run_blocking(unocha.scrape, src, term, limit, offset, topic)
+            data = await _run_blocking(msf.scrape, src, term, limit, offset, topic)
         except ValueError:
             return _json({"error": "bad request"}, started, status_code=400)
         except HTTPError as exc:

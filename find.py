@@ -20,7 +20,7 @@ from sources.entertainment import (
     nme,
     screenrant,
 )
-from sources.news import aljazeera, bbc, dw, guardian, hn, telegram, sciencedaily, phys, nasa, quanta, thehackernews, securityweek, krebs, firstpost, conversation, thehill, newshour, unocha, cointelegraph, medicalxpress
+from sources.news import aljazeera, bbc, dw, guardian, hn, telegram, sciencedaily, phys, nasa, quanta, thehackernews, securityweek, krebs, firstpost, conversation, thehill, newshour, msf, cointelegraph, medicalxpress
 from sources.reference import wiki, fred, worldbank, owid, fed, boe, who, geonames
 from sources.sports import espn, yahoosports
 from sources.tech import deepmind, techcrunch, theverge, theregister, techradar, phoronix, androidauthority, tomshardware
@@ -112,9 +112,9 @@ def _is_newshour(url):
     host = (urlparse(url).hostname or "").lower()
     return host == "pbs.org" or host.endswith(".pbs.org")
 
-def _is_unocha(url):
+def _is_msf(url):
     host = (urlparse(url).hostname or "").lower()
-    return host == "unocha.org" or host.endswith(".unocha.org")
+    return host == "msf.org" or host.endswith(".msf.org")
 
 def _is_cointelegraph(url):
     host = (urlparse(url).hostname or "").lower()
@@ -615,7 +615,7 @@ SEARCH_SOURCES = [
     ("conversation", lambda q, per, offset: conversation.scrape("https://theconversation.com/global", q, per, offset)),
     ("thehill", lambda q, per, offset: thehill.scrape("https://thehill.com/", q, per, offset)),
     ("newshour", lambda q, per, offset: newshour.scrape("https://www.pbs.org/newshour/", q, per, offset)),
-    ("unocha", lambda q, per, offset: unocha.scrape("https://www.unocha.org/", q, per, offset)),
+    ("msf", lambda q, per, offset: msf.scrape("https://www.msf.org/", q, per, offset)),
     ("cointelegraph", lambda q, per, offset: cointelegraph.scrape("https://cointelegraph.com/", q, per, offset)),
     ("medicalxpress", lambda q, per, offset: medicalxpress.scrape("https://medicalxpress.com/", q, per, offset)),
     ("yahoosports", lambda q, per, offset: yahoosports.scrape("https://sports.yahoo.com/", q, per, offset)),
@@ -942,9 +942,9 @@ def link(url):
         data = dict(newshour.scrape(target, "", 10, 0))
         data["source_type"] = "newshour"
         return data
-    if _is_unocha(target):
-        data = dict(unocha.scrape(target, "", 10, 0))
-        data["source_type"] = "unocha"
+    if _is_msf(target):
+        data = dict(msf.scrape(target, "", 10, 0))
+        data["source_type"] = "msf"
         return data
     if _is_cointelegraph(target):
         data = dict(cointelegraph.scrape(target, "", 10, 0))

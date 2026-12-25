@@ -611,7 +611,7 @@ SEARCH_SOURCES = [
     ("thehackernews", lambda q, per, offset: thehackernews.scrape("https://thehackernews.com/", q, per, offset)),
     ("securityweek", lambda q, per, offset: securityweek.scrape("https://www.securityweek.com/", q, per, offset)),
     ("krebs", lambda q, per, offset: krebs.scrape("https://krebsonsecurity.com/", q, per, offset)),
-    ("firstpost", lambda q, per, offset: firstpost.scrape("https://www.firstpost.com/", q, per, offset)),
+    # firstpost excluded from unified search until validated (upstream blocked in Vercel)
     ("conversation", lambda q, per, offset: conversation.scrape("https://theconversation.com/global", q, per, offset)),
     ("thehill", lambda q, per, offset: thehill.scrape("https://thehill.com/", q, per, offset)),
     ("newshour", lambda q, per, offset: newshour.scrape("https://www.pbs.org/newshour/", q, per, offset)),

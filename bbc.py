@@ -329,7 +329,9 @@ def scrape(link=None, query=None, limit=10, offset=0, topic=None):
         return data
 
     parser = _Parser()
-    size = 140000 if _is_article(source) else MAX_BYTES
+    # BBC article HTML (Next.js payload first, body later) often exceeds
+    # 140KB; truncating there yields title/images but zero paragraphs.
+    size = 2000000 if _is_article(source) else MAX_BYTES
     parser.feed(_fetch_page(source, size))
 
     if _is_article(source):

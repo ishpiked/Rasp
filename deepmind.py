@@ -73,7 +73,7 @@ def _fetch(url, max_bytes=MAX_BYTES):
 
 def _rss_items(needle, limit, offset):
     root=None
-    for _ in range(2):
+    for _ in range(4):
         try:
             xml=_fetch(RSS_URL, 1200000)
             root=ET.fromstring(xml)

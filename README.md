@@ -48,6 +48,24 @@ Set `RASP_API_KEY` in the environment (required; requests fail closed when missi
 - `GET /nasa` - scrapes NASA (RSS). Supports `link`, `search`, `limit`, `offset`.
 - `GET /quanta` - scrapes Quanta Magazine (RSS). Supports `link`, `search`, `limit`, `offset`.
 - `GET /eurekalert` - scrapes EurekAlert (RSS). Supports `link`, `search`, `limit`, `offset`.
+- `GET /thehackernews` - scrapes The Hacker News (RSS). Supports `link`, `search`, `limit`, `offset`.
+- `GET /securityweek` - scrapes SecurityWeek (RSS). Supports `link`, `search`, `limit`, `offset`.
+- `GET /krebs` - scrapes KrebsOnSecurity (RSS). Supports `link`, `search`, `limit`, `offset`.
+- `GET /firstpost` - scrapes Firstpost (RSS). Supports `link`, `search`, `limit`, `offset`.
+- `GET /conversation` - scrapes The Conversation (Atom). Supports `link`, `search`, `limit`, `offset`.
+- `GET /thehill` - scrapes The Hill (RSS). Supports `link`, `search`, `limit`, `offset`.
+- `GET /newshour` - scrapes PBS NewsHour (RSS). Supports `link`, `search`, `limit`, `offset`.
+- `GET /reliefweb` - scrapes ReliefWeb (RSS). Supports `link`, `search`, `limit`, `offset`.
+- `GET /coindesk` - scrapes CoinDesk (RSS). Supports `link`, `search`, `limit`, `offset`.
+- `GET /medicalxpress` - scrapes Medical Xpress (RSS). Supports `link`, `search`, `limit`, `offset`.
+- `GET /yahoosports` - scrapes Yahoo Sports (RSS). Supports `link`, `search`, `limit`, `offset`.
+- `GET /fred` - scrapes FRED Blog (RSS). Supports `link`, `search`, `limit`, `offset`.
+- `GET /worldbank` - scrapes World Bank (RSS/endpoint). Supports `link`, `search`, `limit`, `offset`.
+- `GET /owid` - scrapes Our World in Data (Atom). Supports `link`, `search`, `limit`, `offset`.
+- `GET /fed` - scrapes Federal Reserve press (RSS). Supports `link`, `search`, `limit`, `offset`.
+- `GET /imf` - scrapes IMF news (RSS). Supports `link`, `search`, `limit`, `offset`.
+- `GET /who` - scrapes WHO news (RSS). Supports `link`, `search`, `limit`, `offset`.
+- `GET /geonames` - scrapes GeoNames recent changes (RSS). Supports `link`, `search`, `limit`, `offset`.
 - `GET /theverge` - scrapes The Verge (RSS/Atom feed). Supports `link`, `search`, `limit`, `offset`.
 - `GET /theregister` - scrapes The Register (RSS feed). Supports `link`, `search`, `limit`, `offset`.
 - `GET /techradar` - scrapes TechRadar (RSS feed). Supports `link`, `search`, `limit`, `offset`.

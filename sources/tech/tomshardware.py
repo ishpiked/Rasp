@@ -22,7 +22,7 @@ def _clean(url):
     return url
 
 def _fetch(url, max_bytes=MAX_BYTES):
-    return guard.fetch_text(url, headers=HEADERS, timeout=TIMEOUT, max_bytes=max_bytes, allowed_hosts={urlparse(url).hostname})
+    return guard.fetch_text(url, headers=HEADERS, timeout=TIMEOUT, max_bytes=max_bytes, allowed_hosts={'tomshardware.com'})
 
 def _parse_feed(xml):
     try:

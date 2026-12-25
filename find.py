@@ -20,9 +20,9 @@ from sources.entertainment import (
     nme,
     screenrant,
 )
-from sources.news import aljazeera, bbc, dw, guardian, hn, telegram, sciencedaily, phys, nasa, quanta, eurekalert
-from sources.reference import wiki
-from sources.sports import espn
+from sources.news import aljazeera, bbc, dw, guardian, hn, telegram, sciencedaily, phys, nasa, quanta, eurekalert, thehackernews, securityweek, krebs, firstpost, conversation, thehill, newshour, reliefweb, coindesk, medicalxpress
+from sources.reference import wiki, fred, worldbank, owid, fed, imf, who, geonames
+from sources.sports import espn, yahoosports
 from sources.tech import deepmind, techcrunch, theverge, theregister, techradar, phoronix, androidauthority, tomshardware
 from sources.tech import openai as openai_news
 
@@ -86,6 +86,78 @@ def _is_quanta(url):
 def _is_eurekalert(url):
     host = (urlparse(url).hostname or "").lower()
     return host == "eurekalert.org" or host.endswith(".eurekalert.org")
+
+def _is_thehackernews(url):
+    host = (urlparse(url).hostname or "").lower()
+    return host == "thehackernews.com" or host.endswith(".thehackernews.com")
+
+def _is_securityweek(url):
+    host = (urlparse(url).hostname or "").lower()
+    return host == "securityweek.com" or host.endswith(".securityweek.com")
+
+def _is_krebs(url):
+    host = (urlparse(url).hostname or "").lower()
+    return host == "krebsonsecurity.com" or host.endswith(".krebsonsecurity.com")
+
+def _is_firstpost(url):
+    host = (urlparse(url).hostname or "").lower()
+    return host == "firstpost.com" or host.endswith(".firstpost.com")
+
+def _is_conversation(url):
+    host = (urlparse(url).hostname or "").lower()
+    return host == "theconversation.com" or host.endswith(".theconversation.com")
+
+def _is_thehill(url):
+    host = (urlparse(url).hostname or "").lower()
+    return host == "thehill.com" or host.endswith(".thehill.com")
+
+def _is_newshour(url):
+    host = (urlparse(url).hostname or "").lower()
+    return host == "pbs.org" or host.endswith(".pbs.org")
+
+def _is_reliefweb(url):
+    host = (urlparse(url).hostname or "").lower()
+    return host == "reliefweb.int" or host.endswith(".reliefweb.int")
+
+def _is_coindesk(url):
+    host = (urlparse(url).hostname or "").lower()
+    return host == "coindesk.com" or host.endswith(".coindesk.com")
+
+def _is_medicalxpress(url):
+    host = (urlparse(url).hostname or "").lower()
+    return host == "medicalxpress.com" or host.endswith(".medicalxpress.com")
+
+def _is_yahoosports(url):
+    host = (urlparse(url).hostname or "").lower()
+    return host == "sports.yahoo.com" or host.endswith(".sports.yahoo.com")
+
+def _is_fred(url):
+    host = (urlparse(url).hostname or "").lower()
+    return host == "stlouisfed.org" or host.endswith(".stlouisfed.org")
+
+def _is_worldbank(url):
+    host = (urlparse(url).hostname or "").lower()
+    return host == "worldbank.org" or host.endswith(".worldbank.org")
+
+def _is_owid(url):
+    host = (urlparse(url).hostname or "").lower()
+    return host == "ourworldindata.org" or host.endswith(".ourworldindata.org")
+
+def _is_fed(url):
+    host = (urlparse(url).hostname or "").lower()
+    return host == "federalreserve.gov" or host.endswith(".federalreserve.gov")
+
+def _is_imf(url):
+    host = (urlparse(url).hostname or "").lower()
+    return host == "imf.org" or host.endswith(".imf.org")
+
+def _is_who(url):
+    host = (urlparse(url).hostname or "").lower()
+    return host == "who.int" or host.endswith(".who.int")
+
+def _is_geonames(url):
+    host = (urlparse(url).hostname or "").lower()
+    return host == "geonames.org" or host.endswith(".geonames.org")
 def _is_theverge(url):
     host = (urlparse(url).hostname or "").lower()
     return host == "theverge.com" or host.endswith(".theverge.com")
@@ -540,6 +612,24 @@ SEARCH_SOURCES = [
     ("nasa", lambda q, per, offset: nasa.scrape("https://www.nasa.gov/", q, per, offset)),
     ("quanta", lambda q, per, offset: quanta.scrape("https://www.quantamagazine.org/", q, per, offset)),
     ("eurekalert", lambda q, per, offset: eurekalert.scrape("https://www.eurekalert.org/", q, per, offset)),
+    ("thehackernews", lambda q, per, offset: thehackernews.scrape("https://thehackernews.com/", q, per, offset)),
+    ("securityweek", lambda q, per, offset: securityweek.scrape("https://www.securityweek.com/", q, per, offset)),
+    ("krebs", lambda q, per, offset: krebs.scrape("https://krebsonsecurity.com/", q, per, offset)),
+    ("firstpost", lambda q, per, offset: firstpost.scrape("https://www.firstpost.com/", q, per, offset)),
+    ("conversation", lambda q, per, offset: conversation.scrape("https://theconversation.com/global", q, per, offset)),
+    ("thehill", lambda q, per, offset: thehill.scrape("https://thehill.com/", q, per, offset)),
+    ("newshour", lambda q, per, offset: newshour.scrape("https://www.pbs.org/newshour/", q, per, offset)),
+    ("reliefweb", lambda q, per, offset: reliefweb.scrape("https://reliefweb.int/", q, per, offset)),
+    ("coindesk", lambda q, per, offset: coindesk.scrape("https://www.coindesk.com/", q, per, offset)),
+    ("medicalxpress", lambda q, per, offset: medicalxpress.scrape("https://medicalxpress.com/", q, per, offset)),
+    ("yahoosports", lambda q, per, offset: yahoosports.scrape("https://sports.yahoo.com/", q, per, offset)),
+    ("fred", lambda q, per, offset: fred.scrape("https://fred.stlouisfed.org/", q, per, offset)),
+    ("worldbank", lambda q, per, offset: worldbank.scrape("https://www.worldbank.org/", q, per, offset)),
+    ("owid", lambda q, per, offset: owid.scrape("https://ourworldindata.org/", q, per, offset)),
+    ("fed", lambda q, per, offset: fed.scrape("https://www.federalreserve.gov/", q, per, offset)),
+    ("imf", lambda q, per, offset: imf.scrape("https://www.imf.org/en/home", q, per, offset)),
+    ("who", lambda q, per, offset: who.scrape("https://www.who.int/", q, per, offset)),
+    ("geonames", lambda q, per, offset: geonames.scrape("https://www.geonames.org/", q, per, offset)),
     ("hn", lambda q, per, offset: hn.scrape("https://hacker-news.firebaseio.com/", q, per, offset)),
     ("ann", lambda q, per, offset: ann.scrape("https://www.animenewsnetwork.com/", q, per, offset)),
     ("animecorner", lambda q, per, offset: animecorner.scrape("https://animecorner.me/", q, per, offset)),
@@ -831,6 +921,78 @@ def link(url):
     if _is_eurekalert(target):
         data = dict(eurekalert.scrape(target, "", 10, 0))
         data["source_type"] = "eurekalert"
+        return data
+    if _is_thehackernews(target):
+        data = dict(thehackernews.scrape(target, "", 10, 0))
+        data["source_type"] = "thehackernews"
+        return data
+    if _is_securityweek(target):
+        data = dict(securityweek.scrape(target, "", 10, 0))
+        data["source_type"] = "securityweek"
+        return data
+    if _is_krebs(target):
+        data = dict(krebs.scrape(target, "", 10, 0))
+        data["source_type"] = "krebs"
+        return data
+    if _is_firstpost(target):
+        data = dict(firstpost.scrape(target, "", 10, 0))
+        data["source_type"] = "firstpost"
+        return data
+    if _is_conversation(target):
+        data = dict(conversation.scrape(target, "", 10, 0))
+        data["source_type"] = "conversation"
+        return data
+    if _is_thehill(target):
+        data = dict(thehill.scrape(target, "", 10, 0))
+        data["source_type"] = "thehill"
+        return data
+    if _is_newshour(target):
+        data = dict(newshour.scrape(target, "", 10, 0))
+        data["source_type"] = "newshour"
+        return data
+    if _is_reliefweb(target):
+        data = dict(reliefweb.scrape(target, "", 10, 0))
+        data["source_type"] = "reliefweb"
+        return data
+    if _is_coindesk(target):
+        data = dict(coindesk.scrape(target, "", 10, 0))
+        data["source_type"] = "coindesk"
+        return data
+    if _is_medicalxpress(target):
+        data = dict(medicalxpress.scrape(target, "", 10, 0))
+        data["source_type"] = "medicalxpress"
+        return data
+    if _is_yahoosports(target):
+        data = dict(yahoosports.scrape(target, "", 10, 0))
+        data["source_type"] = "yahoosports"
+        return data
+    if _is_fred(target):
+        data = dict(fred.scrape(target, "", 10, 0))
+        data["source_type"] = "fred"
+        return data
+    if _is_worldbank(target):
+        data = dict(worldbank.scrape(target, "", 10, 0))
+        data["source_type"] = "worldbank"
+        return data
+    if _is_owid(target):
+        data = dict(owid.scrape(target, "", 10, 0))
+        data["source_type"] = "owid"
+        return data
+    if _is_fed(target):
+        data = dict(fed.scrape(target, "", 10, 0))
+        data["source_type"] = "fed"
+        return data
+    if _is_imf(target):
+        data = dict(imf.scrape(target, "", 10, 0))
+        data["source_type"] = "imf"
+        return data
+    if _is_who(target):
+        data = dict(who.scrape(target, "", 10, 0))
+        data["source_type"] = "who"
+        return data
+    if _is_geonames(target):
+        data = dict(geonames.scrape(target, "", 10, 0))
+        data["source_type"] = "geonames"
         return data
     if _is_deepmind(target):
         data = dict(deepmind.scrape(target, "", 10, 0))

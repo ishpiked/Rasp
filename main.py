@@ -35,8 +35,8 @@ from sources.entertainment import (
     nme,
     screenrant,
 )
-from sources.news import aljazeera, bbc, dw, guardian, hn, telegram, sciencedaily, phys, nasa, quanta, eurekalert, thehackernews, securityweek, krebs, firstpost, conversation, thehill, newshour, reliefweb, coindesk, medicalxpress
-from sources.reference import weather, wiki, fred, worldbank, owid, fed, imf, who, geonames
+from sources.news import aljazeera, bbc, dw, guardian, hn, telegram, sciencedaily, phys, nasa, quanta, thehackernews, securityweek, krebs, firstpost, conversation, thehill, newshour, unocha, cointelegraph, medicalxpress
+from sources.reference import weather, wiki, fred, worldbank, owid, fed, boe, who, geonames
 from sources.sports import espn, yahoosports
 from sources.tech import deepmind, techcrunch, theverge, theregister, techradar, phoronix, androidauthority, tomshardware
 from sources.tech import openai as openai_news
@@ -44,9 +44,9 @@ from sources.tech import openai as openai_news
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, debug=False)
 _ROUTES = {"ann", "animecorner", "comicbook", "collider", "screenrant", 
     "bbc", "wiki", "espn", "aljazeera", "dw", "guardian", "cbr", "gamerant",
-    "ign", "nme", "telegram", "hn", "sciencedaily", "phys", "nasa", "quanta", "eurekalert", "deepmind", "openai", "techcrunch",
-    "thehackernews", "securityweek", "krebs", "firstpost", "conversation", "thehill", "newshour", "reliefweb", "coindesk", "medicalxpress",
-    "yahoosports", "fred", "worldbank", "owid", "fed", "imf", "who", "geonames",
+    "ign", "nme", "telegram", "hn", "sciencedaily", "phys", "nasa", "quanta", "deepmind", "openai", "techcrunch",
+    "thehackernews", "securityweek", "krebs", "firstpost", "conversation", "thehill", "newshour", "unocha", "cointelegraph", "medicalxpress",
+    "yahoosports", "fred", "worldbank", "owid", "fed", "boe", "who", "geonames",
     "theverge", "theregister", "techradar", "phoronix", "androidauthority", "tomshardware", "weather",
     "health", "docs", "redoc", "openapi.json",
 }
@@ -698,28 +698,6 @@ async def read_root(
             return _json({"error": "internal error"}, started, status_code=502)
         return _json(data, started)
 
-    if parts and parts[0] == "eurekalert":
-        term = search or query
-        topic = filter
-        if len(parts) >= 3 and parts[1] == "search":
-            topic = topic or parts[2]
-        elif len(parts) == 2 and parts[1] != "":
-            topic = topic or parts[1]
-        src = link or "https://www.eurekalert.org/"
-        try:
-            data = await _run_blocking(eurekalert.scrape, src, term, limit, offset, topic)
-        except ValueError:
-            return _json({"error": "bad request"}, started, status_code=400)
-        except HTTPError as exc:
-            return _json({"error": "upstream unavailable", "status": exc.code}, started, status_code=200)
-        except URLError:
-            return _json({"error": "upstream unavailable"}, started, status_code=200)
-        except _BusyError:
-            raise
-        except Exception:
-            return _json({"error": "internal error"}, started, status_code=502)
-        return _json(data, started)
-
     if parts and parts[0] == "thehackernews":
         term = search or query
         topic = filter
@@ -874,16 +852,16 @@ async def read_root(
             return _json({"error": "internal error"}, started, status_code=502)
         return _json(data, started)
 
-    if parts and parts[0] == "reliefweb":
+    if parts and parts[0] == "unocha":
         term = search or query
         topic = filter
         if len(parts) >= 3 and parts[1] == "search":
             topic = topic or parts[2]
         elif len(parts) == 2 and parts[1] != "":
             topic = topic or parts[1]
-        src = link or "https://reliefweb.int/"
+        src = link or "https://www.unocha.org/"
         try:
-            data = await _run_blocking(reliefweb.scrape, src, term, limit, offset, topic)
+            data = await _run_blocking(unocha.scrape, src, term, limit, offset, topic)
         except ValueError:
             return _json({"error": "bad request"}, started, status_code=400)
         except HTTPError as exc:
@@ -896,16 +874,16 @@ async def read_root(
             return _json({"error": "internal error"}, started, status_code=502)
         return _json(data, started)
 
-    if parts and parts[0] == "coindesk":
+    if parts and parts[0] == "cointelegraph":
         term = search or query
         topic = filter
         if len(parts) >= 3 and parts[1] == "search":
             topic = topic or parts[2]
         elif len(parts) == 2 and parts[1] != "":
             topic = topic or parts[1]
-        src = link or "https://www.coindesk.com/"
+        src = link or "https://cointelegraph.com/"
         try:
-            data = await _run_blocking(coindesk.scrape, src, term, limit, offset, topic)
+            data = await _run_blocking(cointelegraph.scrape, src, term, limit, offset, topic)
         except ValueError:
             return _json({"error": "bad request"}, started, status_code=400)
         except HTTPError as exc:
@@ -1050,16 +1028,16 @@ async def read_root(
             return _json({"error": "internal error"}, started, status_code=502)
         return _json(data, started)
 
-    if parts and parts[0] == "imf":
+    if parts and parts[0] == "boe":
         term = search or query
         topic = filter
         if len(parts) >= 3 and parts[1] == "search":
             topic = topic or parts[2]
         elif len(parts) == 2 and parts[1] != "":
             topic = topic or parts[1]
-        src = link or "https://www.imf.org/en/home"
+        src = link or "https://www.bankofengland.co.uk/news"
         try:
-            data = await _run_blocking(imf.scrape, src, term, limit, offset, topic)
+            data = await _run_blocking(boe.scrape, src, term, limit, offset, topic)
         except ValueError:
             return _json({"error": "bad request"}, started, status_code=400)
         except HTTPError as exc:

@@ -277,7 +277,7 @@ def test_new_tech_source_validation():
 def test_new_science_source_validation():
     reset_limits()
     c = make_client()
-    for name in ("sciencedaily", "phys", "nasa", "quanta", "eurekalert"):
+    for name in ("sciencedaily", "phys", "nasa", "quanta"):
         assert name in main._ROUTES
         r = c.get(f"/{name}?link=https://example.com/", headers=auth())
         assert r.status_code == 400, (name, r.status_code)
@@ -288,10 +288,12 @@ def test_new_science_source_validation():
 def test_new_bulk_source_validation():
     reset_limits()
     c = make_client()
+    for removed in ("eurekalert", "coindesk", "imf", "reliefweb"):
+        assert removed not in main._ROUTES
     names = (
         "thehackernews", "securityweek", "krebs", "firstpost", "conversation", "thehill",
-        "newshour", "reliefweb", "coindesk", "medicalxpress", "yahoosports", "fred",
-        "worldbank", "owid", "fed", "imf", "who", "geonames",
+        "newshour", "unocha", "cointelegraph", "medicalxpress", "yahoosports", "fred",
+        "worldbank", "owid", "fed", "boe", "who", "geonames",
     )
     for name in names:
         assert name in main._ROUTES

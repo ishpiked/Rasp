@@ -61,16 +61,18 @@ def scrape(link=None, query=None, limit=10, offset=0, topic=None):
     items = []
     for doc in root.findall('.//document'):
         title = ""
-        urlv = ""
+        urlv = (doc.get('url') or "").strip()
         snippet = ""
         for c in doc.findall('content'):
             nm = c.get('name')
             val = _strip_tags("".join(c.itertext()))
             if nm == 'title' and not title:
                 title = val
-            elif nm in ('url', 'link') and not urlv:
+            elif not urlv and nm in ('url', 'link'):
                 urlv = val
-            elif nm in ('snippet', 'FullSummary') and not snippet:
+            elif nm == 'snippet' and not snippet:
+                snippet = val[:400]
+            elif nm == 'FullSummary' and not snippet:
                 snippet = val[:400]
         if not title and not urlv:
             continue

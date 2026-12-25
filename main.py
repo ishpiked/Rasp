@@ -377,6 +377,7 @@ async def read_root(
     if "&" in path and not path.lower().startswith("link="):
         raw = path
         path, _, extra = raw.partition("&")
+        seen_path = {}
         for chunk in extra.split("&"):
             if not chunk or "=" not in chunk:
                 return _json({"error": "bad request"}, started, status_code=400)
@@ -384,6 +385,9 @@ async def read_root(
             kl = k.lower()
             if kl not in ALLOWED_PATH_PARAMS:
                 return _json({"error": "bad request"}, started, status_code=400)
+            if kl in seen_path and seen_path[kl] != v:
+                return _json({"error": "bad request"}, started, status_code=400)
+            seen_path[kl] = v
             if len(k) > MAX_PARAM_NAME_LEN:
                 return _json({"error": "bad request"}, started, status_code=400)
             max_v = MAX_QUERY_LEN
@@ -412,10 +416,15 @@ async def read_root(
                     offset = _parse_int_param("offset", dv, minimum=0, maximum=MAX_OFFSET, default=0)
                 except ValueError:
                     return _json({"error": "bad request"}, started, status_code=400)
-            elif kl in ("search", "query", "q") and not search and not query:
+            elif kl in ("search", "query", "q"):
                 if len(dv) > MAX_QUERY_LEN:
                     return _json({"error": "bad request"}, started, status_code=400)
-                search = dv
+                if kl in ("search", "q"):
+                    if not search:
+                        search = dv
+                else:
+                    if not query:
+                        query = dv
             elif kl == "link" and not link:
                 if len(dv) > MAX_URL_LEN:
                     return _json({"error": "bad request"}, started, status_code=400)
@@ -424,6 +433,12 @@ async def read_root(
                 if len(dv) > MAX_FILTER_LEN:
                     return _json({"error": "bad request"}, started, status_code=400)
                 filter = dv
+
+        path_search = path.split("=", 1)[1] if path.startswith("search=") else None
+        if search and query and search != query:
+            return _json({"error": "bad request"}, started, status_code=400)
+        if path_search and query and path_search != query:
+            return _json({"error": "bad request"}, started, status_code=400)
 
     # Final path validation after embedded-param stripping.
     try:

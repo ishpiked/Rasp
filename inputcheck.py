@@ -191,6 +191,22 @@ def test_embedded_path_params_validated():
     # bad encoding in embedded param
     r = c.get("/search=ok&limit=1%ZZ", headers=auth())
     assert r.status_code == 400
+    # conflicting duplicate embedded params
+    r = c.get("/search=ok&limit=1&limit=2", headers=auth())
+    assert r.status_code == 400
+    r = c.get("/search=ok&offset=0&offset=1", headers=auth())
+    assert r.status_code == 400
+    # search/query conflict in embedded params
+    r = c.get("/search=ok&query=other", headers=auth())
+    assert r.status_code == 400
+    # same-value duplicates are allowed (mock search so no real work)
+    orig = main.find.search
+    main.find.search = lambda *a, **k: {"query": a[0] if a else "", "limit": 1, "offset": 0, "count": 0, "sources": [], "items": []}
+    try:
+        r = c.get("/search=ok&limit=1&limit=1", headers=auth())
+        assert r.status_code == 200
+    finally:
+        main.find.search = orig
 
 
 def test_fuzz_malformed_inputs_rejected_before_work():
